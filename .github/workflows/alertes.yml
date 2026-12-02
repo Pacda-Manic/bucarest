@@ -1,0 +1,49 @@
+name: Alertes des vols
+
+on:
+  schedule:
+    - cron: "3-59/10 * 15-30 4 *"   # du 15 au 30 avril, toutes les 10 min (heure UTC)
+    - cron: "17 5 1 * *"            # le 1er de chaque mois : garde le dépôt actif (GitHub coupe les tâches après 60 jours sans activité)
+  workflow_dispatch:
+    inputs:
+      essai:
+        description: "Envoyer une notification d'essai à tous les téléphones"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: alertes
+  cancel-in-progress: false
+
+jobs:
+  alertes:
+    if: github.event.schedule != '17 5 1 * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --prefix alertes --no-audit --no-fund
+      - run: node alertes/envoyer.mjs ${{ inputs.essai && '--essai' || '' }}
+        env:
+          FAMILLE_CODE: ${{ secrets.FAMILLE_CODE }}
+          VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
+
+  garder-actif:
+    if: github.event.schedule == '17 5 1 * *'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          date -u > alertes/dernier-passage.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add alertes/dernier-passage.txt
+          git commit -m "Garde le dépôt actif pour les alertes des vols"
+          git pull --rebase
+          git push
