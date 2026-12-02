@@ -1,10 +1,10 @@
 // Service worker : garde l'appli dans le téléphone pour qu'elle s'ouvre sans réseau.
 // Changer VERSION à chaque mise en ligne pour que les téléphones prennent la nouvelle version.
-const VERSION = "v13";
+const VERSION = "v14";
 const CACHE = "bucarest-" + VERSION;
 const FONTS = "bucarest-polices";
 const FILES = [
-  "./", "./index.html", "./style.css", "./app.js", "./store.js", "./config.js", "./alertes-commun.js", "./jeux.js",
+  "./", "./index.html", "./style.css", "./app.js", "./store.js", "./config.js", "./alertes-commun.js", "./jeux.js", "./quiz.js",
   "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png",
   "./vendor/firebase-app.js", "./vendor/firebase-firestore.js",
 ];

@@ -217,6 +217,19 @@ ul.chasse li.trouve > button:first-child{border-color:#6d0612;background:#2a0a10
 ul.chasse li.trouve .txt{text-decoration:line-through;text-decoration-color:var(--red);color:var(--mute)}
 ul.chasse li.mien > button:first-child{border:2px solid var(--red)}
 ul.chasse .qui{font-size:13px;font-weight:600;white-space:nowrap;color:#ff6b7d}
+/* Quiz du Comte (un téléphone qu'on se passe) */
+.quiz-scores{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.quiz-scores span{border:1px solid var(--line);border-radius:999px;padding:4px 12px;background:var(--card)}
+.quiz-scores span.tour{border:2px solid var(--red)}
+.card.quiz h3{margin:6px 0 14px;font-size:20px;line-height:1.25}
+.quiz-qui{margin:0;font-size:17px}
+.quiz-opts{display:grid;gap:8px}
+.quiz-opt{min-height:52px;justify-content:flex-start;text-align:left;font-size:16px;padding:8px 14px}
+.quiz-opt:disabled{cursor:default;opacity:.55}
+.quiz-opt.bon{opacity:1;background:#1f7a3a;border-color:#1f7a3a;color:#fff}
+.quiz-opt.faux{opacity:1;background:var(--red);border-color:var(--red);color:#fff}
+.quiz-res{margin-top:14px;display:grid;gap:8px}
+.quiz-res p{margin:0}
 /* La morsure, en plein écran sur le téléphone de la victime */
 .morsure{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:24px;text-align:center;color:#fff;background:radial-gradient(circle at 50% 40%,#9b0c1f,#1a0205 75%);animation:mordu .5s ease-out}
 .morsure > div{max-width:420px;display:grid;gap:14px}

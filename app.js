@@ -161,7 +161,7 @@ function restoreForms(saved) {
   for (const [k, v] of Object.entries(saved)) {
     const f = document.querySelector(`#app form[data-form="${k}"]`);
     if (!f || k === "reglages" || k === "alertes") continue; // les réglages se réaffichent avec les valeurs enregistrées
-    for (const [n, val] of Object.entries(v)) { const el = f.elements[n]; if (el && el.type === "checkbox") { if (k === "killer-start") el.checked = val; } else if (el && val !== "") el.value = val; }
+    for (const [n, val] of Object.entries(v)) { const el = f.elements[n]; if (el && el.type === "checkbox") { if (k === "killer-start") el.checked = val; } else if (el && (val !== "" || k === "quiz-start")) el.value = val; } // quiz : un prénom effacé doit rester effacé
     if (v.devise) { f.querySelectorAll("[data-devise]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.devise === v.devise)); conv(f); }
   }
 }
@@ -229,7 +229,7 @@ function vProgramme() {
   const keys = [];
   if (decompte) keys.push(decompte);
   keys.push([`${nuits} nuit${nuits > 1 ? "s" : ""}`, first ? `du ${dateFR(first).toLowerCase()} au ${dateFR(last).toLowerCase()}` : "à remplir"]);
-  const envie1 = r.envie1 ?? "Dracula", envie1Txt = r.envie1Txt ?? "sa vraie cour, en pleine vieille ville";
+  const envie1 = r.envie1 ?? "🧛 Dracula", envie1Txt = r.envie1Txt ?? "sa vraie cour, en pleine vieille ville";
   const envie2 = r.envie2 ?? "360 maisons", envie2Txt = r.envie2Txt ?? "de village à visiter en plein air";
   if (envie1) keys.push([envie1, envie1Txt]);
   if (envie2) keys.push([envie2, envie2Txt]);
@@ -493,7 +493,7 @@ function editHero() {
   openDialog("Titre et en-tête",
     fld("Titre", "titre", r.titre) + fld("Texte d'introduction", "intro", r.intro, "textarea") +
     `<p class="hint">Le compte à rebours et le nombre de nuits se calculent tout seuls. Les deux autres cases sont à vous (laisser vide pour les enlever).</p>` +
-    `<div class="f2">${fld("Case 1 : en gros", "envie1", r.envie1 ?? "Dracula")}${fld("Case 1 : en petit", "envie1Txt", r.envie1Txt ?? "sa vraie cour, en pleine vieille ville")}</div>` +
+    `<div class="f2">${fld("Case 1 : en gros", "envie1", r.envie1 ?? "🧛 Dracula")}${fld("Case 1 : en petit", "envie1Txt", r.envie1Txt ?? "sa vraie cour, en pleine vieille ville")}</div>` +
     `<div class="f2">${fld("Case 2 : en gros", "envie2", r.envie2 ?? "360 maisons")}${fld("Case 2 : en petit", "envie2Txt", r.envie2Txt ?? "de village à visiter en plein air")}</div>`,
     (fd) => store.patch("reglages", "general", { titre: fd.titre.trim(), intro: fd.intro.trim(), envie1: fd.envie1.trim(), envie1Txt: fd.envie1Txt.trim(), envie2: fd.envie2.trim(), envie2Txt: fd.envie2Txt.trim() }));
 }

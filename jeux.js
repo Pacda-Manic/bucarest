@@ -2,6 +2,8 @@
 // Tout est rangé dans la base de la famille : collection « jeu » (joueurs, partie, morsures, palmarès) et « chasse ».
 // Qui est qui : chaque téléphone retient seulement l'identifiant de son joueur (localStorage), rien de personnel.
 
+import { vQuiz, actQuiz, submitQuiz } from "./quiz.js";
+
 let C = null; // { S, store(), esc, toast, uid, openDialog, render, edit() }
 export function initJeux(ctx) { C = ctx; }
 
@@ -94,15 +96,15 @@ const melange = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { co
 export function vJeux() {
   const { esc } = C;
   const m = moi(), connu = joueurs().some((j) => j.id === m);
-  const qui = connu
+  const qui = onglet === "quiz" ? "" : connu
     ? `<p class="lead">Tu joues : <b>${esc(nom(m))}</b> · <button class="btn small" type="button" data-act="jeu-quitter">Ce n'est pas moi</button></p>`
     : `<div class="card" style="margin-bottom:16px"><h3>Qui es-tu ?</h3>
         ${joueurs().length ? `<div class="row">${joueurs().map((j) => `<button class="btn" type="button" data-act="jeu-moi" data-id="${esc(j.id)}">${esc(j.prenom)}</button>`).join("")}</div>` : ""}
         <form class="inline" data-form="jeu-joueur" style="margin-top:10px;border:0;padding:0"><label class="f"><span>Pas dans la liste ? Ton prénom</span><input name="prenom" required maxlength="20" autocomplete="off"></label><button class="btn primary" type="submit">C'est moi</button></form>
         <p class="hint" style="margin-top:8px">Seul le prénom est enregistré.</p></div>`;
-  const seg = `<div class="seg" role="group" style="margin-bottom:16px"><button type="button" data-act="jeu-onglet" data-id="killer" aria-pressed="${onglet === "killer"}">🩸 Killer</button><button type="button" data-act="jeu-onglet" data-id="chasse" aria-pressed="${onglet === "chasse"}">🦇 Chasse</button></div>`;
+  const seg = `<div class="seg" role="group" style="margin-bottom:16px"><button type="button" data-act="jeu-onglet" data-id="killer" aria-pressed="${onglet === "killer"}">🩸 Killer</button><button type="button" data-act="jeu-onglet" data-id="chasse" aria-pressed="${onglet === "chasse"}">🦇 Chasse</button><button type="button" data-act="jeu-onglet" data-id="quiz" aria-pressed="${onglet === "quiz"}">❓ Quiz</button></div>`;
   return `<section class="band sec jeux"><div class="wrap" style="max-width:720px">
-    <h2>Les jeux du Comte</h2>${qui}${seg}${onglet === "chasse" ? vChasse() : vKiller()}
+    <h2>Les jeux du Comte</h2>${qui}${seg}${onglet === "chasse" ? vChasse() : onglet === "quiz" ? vQuiz(esc, joueurs().map((j) => j.prenom)) : vKiller()}
     ${C.edit() && joueurs().length ? `<h3 class="g">Joueurs</h3><div class="row">${joueurs().map((j) => `<button class="btn small danger" type="button" data-act="jeu-suppr-joueur" data-id="${esc(j.id)}">✕ ${esc(j.prenom)}</button>`).join("")}</div>` : ""}
   </div></section>`;
 }
@@ -218,6 +220,7 @@ export function actJeu(act, a) {
   } else if (act === "chasse") chasse(id);
   else if (act === "chasse-edit") editChasse(id);
   else if (act === "chasse-reset") { if (confirm("Remettre la chasse à zéro pour tout le monde ?")) (C.S.chasse || []).filter((x) => x.par).forEach((x) => st.patch("chasse", x.id, { par: null, at: null })); }
+  else if (actQuiz(act, a)) C.render();
   else return false;
   return true;
 }
@@ -284,7 +287,7 @@ export function submitJeu(kind, fd, f) {
     const items = C.S.chasse || [];
     st.put("chasse", "c-" + C.uid(), { texte: fd.texte.trim(), ordre: Math.max(0, ...items.map((x) => x.ordre ?? 0)) + 10, par: null, at: null });
     f.reset();
-  } else return false;
+  } else if (!submitQuiz(kind, fd)) return false;
   return true;
 }
 
