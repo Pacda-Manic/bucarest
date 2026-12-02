@@ -381,7 +381,7 @@ function vReglages() {
       <p class="hint" style="margin-top:8px">À faire sur chaque téléphone. Sur iPhone, ça ne marche que dans l'appli installée sur l'écran d'accueil (iOS 16.4 ou plus).</p></div>
     <h3 class="g">Messages avant le voyage</h3>
     <p class="hint">Envoyés en notification le jour dit (heure de France) à tous les téléphones qui ont activé les notifications. Touchez un message pour le modifier.</p>
-    <ul class="journal" style="margin-top:8px">${annoncesTriees().map((a) => `<li class="click" data-act="edit-annonce" data-id="${esc(a.id)}"><b>${esc(shortFR(a.date))} · ${esc((a.heure || "10:00").replace(":", "h"))}</b> ${esc(a.titre)}${annoncePassee(a) ? '<span class="sub">passé</span>' : ""}</li>`).join("") || `<li class="empty">Aucun message prévu.</li>`}</ul>
+    <ul class="journal" style="margin-top:8px">${annoncesTriees().map((a) => `<li class="click" data-act="edit-annonce" data-id="${esc(a.id)}"><b>${esc(a.date ? new Date(a.date + "T12:00").toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }) : "?")} · ${esc((a.heure || "10:00").replace(":", "h"))}</b> ${esc(a.titre)}${annoncePassee(a) ? '<span class="sub">passé</span>' : ""}</li>`).join("") || `<li class="empty">Aucun message prévu.</li>`}</ul>
     <p style="margin-top:8px"><button class="btn small primary" type="button" data-act="add-annonce">+ Ajouter un message</button></p>
     <h3 class="g">Le lien de la famille</h3>
     <p class="hint">Toute personne qui a ce lien peut voir et modifier le carnet. Ne l'envoyez qu'à vous quatre.</p>
