@@ -1,6 +1,6 @@
 ﻿// Service worker : garde l'appli dans le tÃ©lÃ©phone pour qu'elle s'ouvre sans rÃ©seau.
 // Changer VERSION Ã  chaque mise en ligne pour que les tÃ©lÃ©phones prennent la nouvelle version.
-const VERSION = "v5";
+const VERSION = "v6";
 const CACHE = "bucarest-" + VERSION;
 const FONTS = "bucarest-polices";
 const FILES = [
@@ -10,7 +10,7 @@ const FILES = [
 ];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
@@ -48,7 +48,7 @@ self.addEventListener("fetch", (e) => {
   // Fichiers de l'appli : le cache d'abord (rapide, hors ligne), mis Ã  jour en arriÃ¨re-plan.
   e.respondWith(caches.open(CACHE).then(async (c) => {
     const hit = await c.match(req, { ignoreSearch: true });
-    const net = fetch(req).then((res) => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => hit);
+    const net = fetch(req, { cache: "no-cache" }).then((res) => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => hit);
     return hit || net;
   }));
 });
