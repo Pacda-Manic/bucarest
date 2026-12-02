@@ -352,9 +352,9 @@ function vInfos() {
   const phrases = list.filter((c) => c.type === "roumain");
   const guide = `<h2 style="margin-top:8px">${Vt("🗣️ Petit guide de survie en roumain", "🗣️ Parler comme le Comte")}</h2>
     <p class="hint">Ce qui change de la lecture française : <b>ă</b> se dit « eu », <b>ș</b> « ch », <b>ț</b> « ts », <b>ce / ci</b> « tché / tchi », <b>che / chi</b> « ké / ki », et le <b>e</b> à la fin se prononce « é ».</p>
-    <p class="hint" style="margin-top:6px">🔊 pour écouter, 🐢 pour écouter lentement et répéter.</p>
+    <p class="hint" style="margin-top:6px">🔊 pour écouter la phrase, 🐢 pour l'écouter mot par mot et répéter.</p>
     <div class="card phrases">${phrases.map((c) => `<div class="phrase"><div class="mots"><span class="fr">${esc(c.titre)}</span><b class="ro" lang="ro">${esc(c.ro || "")}</b>${c.pr ? `<span class="pr">${esc(c.pr)}</span>` : ""}</div>
-      <div class="sons"><button class="btn small" type="button" data-act="parler" data-id="${esc(c.id)}" aria-label="Écouter">🔊</button><button class="btn small" type="button" data-act="parler" data-lent="1" data-id="${esc(c.id)}" aria-label="Écouter lentement">🐢</button>${edit ? `<button class="btn small" type="button" data-act="edit-info" data-id="${esc(c.id)}" aria-label="Modifier">✏️</button>` : ""}</div></div>`).join("") || `<p class="empty">Aucune phrase pour l'instant.</p>`}</div>
+      <div class="sons"><button class="btn small" type="button" data-act="parler" data-id="${esc(c.id)}" aria-label="Écouter">🔊</button><button class="btn small" type="button" data-act="parler" data-lent="1" data-id="${esc(c.id)}" aria-label="Écouter mot par mot">🐢</button>${edit ? `<button class="btn small" type="button" data-act="edit-info" data-id="${esc(c.id)}" aria-label="Modifier">✏️</button>` : ""}</div></div>`).join("") || `<p class="empty">Aucune phrase pour l'instant.</p>`}</div>
     ${edit ? `<p style="margin:12px 0 28px"><button class="btn small primary" type="button" data-act="add-info" data-type="roumain">+ Ajouter une phrase</button></p>` : ""}`;
   return `<section class="band sec"><div class="wrap">${block("info", Vt("À savoir avant de partir", "Le grimoire : à savoir"))}${block("astuce", Vt("Astuces", "Les secrets du Comte"))}${guide}</div></section>`;
 }
@@ -512,8 +512,10 @@ if ("speechSynthesis" in window) { speechSynthesis.getVoices(); speechSynthesis.
 let avertiVoix = false;
 function parler(texte, lent) {
   if (!("speechSynthesis" in window)) { toast("Ce téléphone ne sait pas lire à voix haute"); return; }
-  const v = voixRo(), u = new SpeechSynthesisUtterance(texte.replace(/…/g, ""));
-  u.lang = "ro-RO"; if (v) u.voice = v; u.rate = lent ? 0.65 : 0.9;
+  // Lent : mot par mot (un point entre chaque mot fait une vraie pause), car beaucoup de voix de téléphone ignorent le débit.
+  const mots = texte.split(/[\s/]+/).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean);
+  const v = voixRo(), u = new SpeechSynthesisUtterance(lent ? mots.join(". ") + "." : texte.replace(/…/g, ""));
+  u.lang = "ro-RO"; if (v) u.voice = v; u.rate = lent ? 0.7 : 0.9;
   // Android et iPhone ignorent parfois une lecture lancée juste après cancel() : petite pause dans ce cas.
   const lire = () => { try { speechSynthesis.resume(); } catch {} speechSynthesis.speak(u); };
   if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(lire, 80); } else lire();
