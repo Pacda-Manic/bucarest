@@ -2,7 +2,8 @@ name: Alertes des vols
 
 on:
   schedule:
-    - cron: "3-59/10 * 15-30 4 *"   # du 15 au 30 avril, toutes les 10 min (heure UTC)
+    - cron: "3-59/10 * 15-30 4 *"   # du 15 au 30 avril, toutes les 10 min (heure UTC) : alertes des vols
+    - cron: "33 * * 12,1,2,3,4 *"   # de décembre à avril, toutes les heures : messages avant le voyage
     - cron: "17 5 1 * *"            # le 1er de chaque mois : garde le dépôt actif (GitHub coupe les tâches après 60 jours sans activité)
   workflow_dispatch:
     inputs:

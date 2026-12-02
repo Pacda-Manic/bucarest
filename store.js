@@ -1,7 +1,7 @@
 // Stockage du carnet : Firebase Firestore (partagé entre les téléphones, marche hors ligne)
 // ou, si config.js n'a pas de projet Firebase, le téléphone seul (localStorage, pour les essais).
 
-export const COLLS = ["reglages", "jours", "etapes", "infos", "valise", "depenses", "jeu", "chasse"];
+export const COLLS = ["reglages", "jours", "etapes", "infos", "valise", "depenses", "jeu", "chasse", "annonces"];
 export const ESSENTIELLES = ["reglages", "jours", "etapes", "infos", "valise", "depenses"]; // le carnet s'affiche sans attendre les jeux
 // Collections écrites par l'appli mais pas affichées : abonnes (téléphones à notifier), alertes (journal des envois).
 

@@ -226,3 +226,5 @@ ul.chasse .qui{font-size:13px;font-weight:600;white-space:nowrap;color:#ff6b7d}
 .morsure .btn{min-height:52px}
 @keyframes mordu{0%{transform:scale(1.15)}60%{transform:scale(.97)}100%{transform:none}}
 @media(prefers-reduced-motion:reduce){.morsure{animation:none}}
+ul.journal li.click{cursor:pointer}
+ul.journal li.click:hover{border-color:var(--accent)}

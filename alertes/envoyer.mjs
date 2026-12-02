@@ -1,8 +1,9 @@
-// Envoie les notifications des vols (aller et retour) aux téléphones inscrits. Lancé toutes les 10 min par GitHub (mi-avril).
+// Envoie les notifications aux téléphones inscrits : les messages avant le voyage (collection annonces, heure de France)
+// et les alertes des vols (aller et retour). Lancé par GitHub : toutes les heures de décembre à avril, toutes les 10 min mi-avril.
 // Secrets : FAMILLE_CODE (le code famille) et VAPID_PRIVATE (clé privée des notifications).
 // Options : --essai (notification d'essai à tous), --simuler=2027-04-22T14:15:00Z (calcule sans rien envoyer).
 import webpush from "web-push";
-import { plan, duree } from "../alertes-commun.js";
+import { plan, duree, aHeure } from "../alertes-commun.js";
 
 const PROJET = "bucarest-famille-w3hpl";
 const API_KEY = "AIzaSyAovGR0H7tYzky5yE1Z1863ZQMmlIoTATA";
@@ -95,6 +96,26 @@ for (const a of dues) {
     if (ok > 0) { // sinon on réessaie au passage suivant
       try { await put(`alertes/${sid}`, { envoye: now.toISOString(), titre: title }); }
       catch (e) { console.error(`::error::${a.id} envoyée mais pas notée (risque de doublon) : ${e.message}`); }
+    }
+  } catch (e) { console.error(`::error::${a.id} : ${e.message}`); }
+}
+
+// Messages avant le voyage : envoyés une fois, jusqu'à 3 h après l'heure prévue (GitHub saute parfois un passage).
+let annonces = [];
+try { annonces = await list("annonces"); } catch (e) { console.error(`::error::annonces illisibles : ${e.message}`); }
+for (const a of annonces) {
+  try {
+    const at = aHeure(`${a.date}T${a.heure || "10:00"}`, "Europe/Paris");
+    if (!at || !a.titre) continue;
+    const retard = now - at;
+    if (retard < 0 || retard > 3 * 3600000) continue;
+    const sid = `annonce-${a.id}-${a.date}-${a.heure || ""}`.replace(/[^A-Za-z0-9-]/g, "_");
+    if (await get(`alertes/${sid}`)) continue; // déjà envoyé
+    if (sim) { console.log(`[simulation] enverrait : ${a.titre}`); continue; }
+    const ok = await envoyer(abonnes, { title: a.titre, body: a.texte || "", tag: `annonce-${a.id}` });
+    if (ok > 0) {
+      try { await put(`alertes/${sid}`, { envoye: now.toISOString(), titre: a.titre }); }
+      catch (e) { console.error(`::error::${sid} envoyé mais pas noté (risque de doublon) : ${e.message}`); }
     }
   } catch (e) { console.error(`::error::${a.id} : ${e.message}`); }
 }
