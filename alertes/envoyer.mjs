@@ -1,8 +1,8 @@
-// Envoie les notifications du retour aux téléphones inscrits. Lancé toutes les 10 min par GitHub (fin avril).
+// Envoie les notifications des vols (aller et retour) aux téléphones inscrits. Lancé toutes les 10 min par GitHub (mi-avril).
 // Secrets : FAMILLE_CODE (le code famille) et VAPID_PRIVATE (clé privée des notifications).
 // Options : --essai (notification d'essai à tous), --simuler=2027-04-22T14:15:00Z (calcule sans rien envoyer).
 import webpush from "web-push";
-import { plan, bucarest, DEFAUTS } from "../alertes-commun.js";
+import { plan, duree } from "../alertes-commun.js";
 
 const PROJET = "bucarest-famille-w3hpl";
 const API_KEY = "AIzaSyAovGR0H7tYzky5yE1Z1863ZQMmlIoTATA";
@@ -64,26 +64,37 @@ console.log(`${now.toISOString()} — ${abonnes.length} téléphone(s) inscrit(s
 if (!sim) webpush.setVapidDetails("https://github.com/Pacda-Manic/bucarest", VAPID_PUBLIC, (process.env.VAPID_PRIVATE || "").trim());
 
 if (essai) {
-  await envoyer(abonnes, { title: "Bucarest en famille", body: "Essai : les alertes du retour arriveront bien sur ce téléphone.", tag: "essai" });
+  await envoyer(abonnes, { title: "Bucarest en famille", body: "Essai : les alertes des vols arriveront bien sur ce téléphone.", tag: "essai" });
   process.exit(0);
 }
 
-// GitHub lance souvent la tâche en retard : on garde une alerte 29 min (moins que l'écart de 30 min entre deux).
-const vol = bucarest(reglages.volRetour || DEFAUTS.volRetour);
-for (const a of plan(reglages)) {
+// GitHub lance souvent la tâche en retard (parfois 30 à 60 min) : on rattrape jusqu'à 55 min,
+// mais pour une même série (enregistrement aller, vol retour…) on n'envoie que la plus récente ; les plus anciennes sont juste notées.
+const RATTRAPAGE = 55 * 60000;
+const dues = plan(reglages).filter((a) => now - a.at >= 0 && now - a.at <= RATTRAPAGE
+  && !(a.vol && now >= a.vol - (a.volRestant ? 0 : 180 * 60000))); // trop tard : avion parti, ou enregistrement fermé
+const derniere = {};
+for (const a of dues) derniere[a.stopKey] = a; // plan() est trié par heure : la dernière gagne
+for (const a of dues) {
   try {
     const retard = now - a.at;
-    if (retard < 0 || retard > 29 * 60000) continue; // pas encore l'heure, ou remplacée par la suivante
     if (reglages[a.stopKey]) { console.log(`${a.id} : arrêtée par la famille`); continue; }
     const sid = a.id.replace(/[^A-Za-z0-9-]/g, "_");
     if (await get(`alertes/${sid}`)) continue; // déjà envoyée
+    if (derniere[a.stopKey] !== a) { // une plus récente de la même série part à sa place
+      if (sim) { console.log(`[simulation] remplacée : ${a.title}`); continue; }
+      await put(`alertes/${sid}`, { envoye: now.toISOString(), titre: "remplacée par la suivante" });
+      continue;
+    }
     let title = a.title;
-    if (a.stopKey === "alerteVolStop" && vol && retard > 3 * 60000) { // le titre dit le vrai temps restant
-      const reste = Math.max(0, Math.round((vol - now) / 60000));
-      title = title.replace(/dans .*$/, `dans ${reste >= 60 ? `${Math.floor(reste / 60)} h ${String(reste % 60).padStart(2, "0")}` : `${reste} min`}`);
+    if (a.volRestant && a.vol && retard > 3 * 60000) { // le titre dit le vrai temps restant
+      title = title.replace(/dans .*$/, `dans ${duree(Math.max(0, Math.round((a.vol - now) / 60000)))}`);
     }
     if (sim) { console.log(`[simulation] enverrait : ${title}`); continue; }
     const ok = await envoyer(abonnes, { title, body: a.body, tag: a.stopKey });
-    if (ok > 0) await put(`alertes/${sid}`, { envoye: now.toISOString(), titre: title }); // sinon on réessaie au passage suivant
-  } catch (e) { console.log(`${a.id} : erreur ${e.message}`); }
+    if (ok > 0) { // sinon on réessaie au passage suivant
+      try { await put(`alertes/${sid}`, { envoye: now.toISOString(), titre: title }); }
+      catch (e) { console.error(`::error::${a.id} envoyée mais pas notée (risque de doublon) : ${e.message}`); }
+    }
+  } catch (e) { console.error(`::error::${a.id} : ${e.message}`); }
 }

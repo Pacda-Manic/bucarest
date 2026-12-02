@@ -1,5 +1,5 @@
 import { FIREBASE, VAPID_PUBLIC } from "./config.js";
-import { bandeau, DEFAUTS } from "./alertes-commun.js";
+import { bandeau, DEFAUTS, TRAJETS } from "./alertes-commun.js";
 import { openStore, COLLS } from "./store.js";
 
 /* ---------- Petits outils ---------- */
@@ -320,15 +320,14 @@ function vReglages() {
       <label class="f"><span>Déjà payé avant de partir (€)</span><input name="dejaPaye" inputmode="decimal" value="${esc(r.dejaPaye ? String(r.dejaPaye).replace(".", ",") : "")}" placeholder="0"></label>
       <button class="btn primary" type="submit">Enregistrer</button>
     </form>
-    <h3 class="g">Alertes du retour</h3>
-    <p class="hint">Rappels sur les téléphones pour l'enregistrement du vol retour (à l'ouverture, puis toutes les 30 min), et pour le vol (2 h 30, 2 h, 1 h 30, 1 h et 30 min avant). Heures de Bucarest.</p>
+    <h3 class="g">Alertes des vols</h3>
+    <p class="hint">Rappels sur les téléphones pour l'enregistrement (à l'ouverture, toutes les 30 min pendant 2 h, puis 1 h avant qu'il ferme) et pour le vol (2 h 30, 2 h, 1 h 30, 1 h et 30 min avant). Aller en heure de France, retour en heure de Bucarest.</p>
     <form class="inline" data-form="alertes">
-      <label class="f"><span>Ouverture de l'enregistrement retour</span><input type="datetime-local" name="enregRetour" value="${esc(r.enregRetour || DEFAUTS.enregRetour)}"></label>
-      <label class="f"><span>Décollage du vol retour</span><input type="datetime-local" name="volRetour" value="${esc(r.volRetour || DEFAUTS.volRetour)}"></label>
+      ${TRAJETS.map((t) => `<p class="hint" style="margin:10px 0 4px"><b>Vol ${t.nom}</b> · ${t.ville}</p><label class="f"><span>Ouverture de l'enregistrement</span><input type="datetime-local" name="enreg${t.cle}" value="${esc(r["enreg" + t.cle] || DEFAUTS["enreg" + t.cle])}"></label>
+      <label class="f"><span>Décollage</span><input type="datetime-local" name="vol${t.cle}" value="${esc(r["vol" + t.cle] || DEFAUTS["vol" + t.cle])}"></label>`).join("")}
       <button class="btn primary" type="submit">Enregistrer les heures</button>
     </form>
-    <p class="row">Enregistrement : <b style="color:${r.alerteEnregStop ? "var(--red)" : "inherit"}">${r.alerteEnregStop ? "rappels arrêtés" : "rappels actifs"}</b> <button class="btn small" type="button" data-act="alerte" data-k="alerteEnregStop">${r.alerteEnregStop ? "Réactiver" : "Arrêter"}</button></p>
-    <p class="row">Vol : <b style="color:${r.alerteVolStop ? "var(--red)" : "inherit"}">${r.alerteVolStop ? "rappels arrêtés" : "rappels actifs"}</b> <button class="btn small" type="button" data-act="alerte" data-k="alerteVolStop">${r.alerteVolStop ? "Réactiver" : "Arrêter"}</button></p>
+    ${TRAJETS.map((t) => [[t.stopEnreg, "Enregistrement"], [t.stopVol, "Vol"]].map(([k, lib]) => `<p class="row">${lib} ${t.nom} : <b style="color:${r[k] ? "var(--red)" : "inherit"}">${r[k] ? "rappels arrêtés" : "rappels actifs"}</b> <button class="btn small" type="button" data-act="alerte" data-k="${k}">${r[k] ? "Réactiver" : "Arrêter"}</button></p>`).join("")).join("")}
     <div class="card" style="margin-top:10px"><h3>Notifications sur ce téléphone</h3>
       <p data-notif-etat>${notifEtat()}</p>
       <div class="row"><button class="btn primary" type="button" data-act="notif-on">Activer les notifications</button></div>
@@ -550,11 +549,13 @@ document.addEventListener("submit", (e) => {
     store.patch("reglages", "general", { taux: t, budget: num(fd.budget) || 0, dejaPaye: num(fd.dejaPaye) || 0 });
     document.activeElement?.blur(); toast("Enregistré");
   } else if (kind === "alertes") {
-    if (!fd.enregRetour || !fd.volRetour) return toast("Heure manquante");
-    const r0 = R(), e = fd.enregRetour.slice(0, 16), v = fd.volRetour.slice(0, 16);
-    const patch = { enregRetour: e, volRetour: v };
-    if (e !== (r0.enregRetour || DEFAUTS.enregRetour)) patch.alerteEnregStop = false; // nouvelle heure : rappels réactivés
-    if (v !== (r0.volRetour || DEFAUTS.volRetour)) patch.alerteVolStop = false;
+    const r0 = R(), patch = {};
+    for (const t of TRAJETS) for (const [k, stop] of [["enreg" + t.cle, t.stopEnreg], ["vol" + t.cle, t.stopVol]]) {
+      const v = (fd[k] || "").slice(0, 16);
+      if (!v) return toast("Heure manquante");
+      patch[k] = v;
+      if (v !== (r0[k] || DEFAUTS[k])) patch[stop] = false; // nouvelle heure : rappels réactivés
+    }
     store.patch("reglages", "general", patch);
     document.activeElement?.blur(); toast("Heures enregistrées");
   }
@@ -597,7 +598,7 @@ async function activerNotifs() {
     const id = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(j.endpoint)))).slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
     store.put("abonnes", id, { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, cree: Date.now(), appareil: /iPhone|iPad/.test(navigator.userAgent) ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : "Autre" });
     localStorage.setItem("bucarest-notif", id);
-    reg.showNotification("Bucarest en famille", { body: "C'est bon : ce téléphone recevra les alertes du retour.", icon: "icons/icon-192.png", tag: "essai" });
+    reg.showNotification("Bucarest en famille", { body: "C'est bon : ce téléphone recevra les alertes des vols.", icon: "icons/icon-192.png", tag: "essai" });
     render();
   } catch (e) { console.error(e); toast("Échec : " + (e.message || e)); }
 }
