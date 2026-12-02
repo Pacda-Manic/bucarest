@@ -62,7 +62,7 @@ const reglages = fields((await get("reglages/general")) || {});
 const abonnes = await list("abonnes");
 console.log(`${now.toISOString()} — ${abonnes.length} téléphone(s) inscrit(s)`);
 
-if (!sim) webpush.setVapidDetails("https://github.com/Pacda-Manic/bucarest", VAPID_PUBLIC, (process.env.VAPID_PRIVATE || "").trim());
+if (!sim) webpush.setVapidDetails("https://github.com/Pacda-Manic/cadeau-de-noel", VAPID_PUBLIC, (process.env.VAPID_PRIVATE || "").trim());
 
 if (essai) {
   await envoyer(abonnes, { title: "Bucarest en famille", body: "Essai : les alertes des vols arriveront bien sur ce téléphone.", tag: "essai" });
