@@ -1,6 +1,7 @@
 import { FIREBASE, VAPID_PUBLIC } from "./config.js";
 import { bandeau, DEFAUTS, TRAJETS } from "./alertes-commun.js";
-import { openStore, COLLS } from "./store.js";
+import { openStore, COLLS, ESSENTIELLES } from "./store.js";
+import { initJeux, vJeux, overlayJeu, actJeu, submitJeu, semerChasse } from "./jeux.js";
 
 /* ---------- Petits outils ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -20,6 +21,29 @@ const CATS = ["Repas", "Transport", "Visites", "Courses", "Souvenirs", "Autre"];
 const MODES = [["driving", "En voiture (Uber, Bolt)"], ["walking", "À pied"], ["transit", "Transports en commun"]];
 const ARTS = [["plane", "Avion"], ["parl", "Parlement"], ["green", "Serre"], ["church", "Église en bois"], ["none", "Aucun dessin"]];
 
+/* ---------- Mode vampire (sur ce téléphone seulement) ---------- */
+let vamp = localStorage.getItem("bucarest-theme") === "vampire";
+const Vt = (normal, vampire) => (vamp ? vampire : normal);
+function applyTheme(anim) {
+  document.documentElement.classList.toggle("vamp", vamp);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", vamp ? "#1a0509" : "#0a2563");
+  // Le service worker lit ce choix pour habiller les notifications des vols.
+  if ("caches" in window) caches.open("pref-bucarest").then((c) => c.put("./theme", new Response(vamp ? "vampire" : "normal"))).catch(() => {});
+  if (anim && vamp) chauvesSouris();
+}
+function chauvesSouris() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  for (let i = 0; i < 9; i++) {
+    const b = document.createElement("span");
+    b.className = "bat"; b.textContent = "🦇"; b.setAttribute("aria-hidden", "true");
+    b.style.top = 8 + Math.random() * 70 + "vh"; b.style.fontSize = 22 + Math.random() * 30 + "px"; b.style.animationDelay = Math.random() * 0.7 + "s";
+    document.body.append(b); setTimeout(() => b.remove(), 3600);
+  }
+}
+applyTheme(false);
+let rires = [];
+const VALISE_VAMP = ["🧄 Une gousse d'ail de moins", "⚰️ Le cercueil se remplit", "🩸 Scellé dans le sang", "🦇 Le Comte approuve"];
+
 function toast(msg) {
   const t = document.createElement("div");
   t.className = "toast"; t.textContent = msg; document.body.append(t);
@@ -27,7 +51,7 @@ function toast(msg) {
 }
 
 /* ---------- État ---------- */
-const S = { reglages: [], jours: [], etapes: [], infos: [], valise: [], depenses: [] };
+const S = { reglages: [], jours: [], etapes: [], infos: [], valise: [], depenses: [], jeu: [], chasse: [] };
 const loaded = new Set();
 let store = null;
 let code = "";
@@ -56,8 +80,13 @@ async function start() {
       <button class="btn primary" type="button" onclick="location.reload()">Réessayer</button></div></main>`;
     return;
   }
+  initJeux({ S, store: () => store, esc, toast, uid, openDialog, render, edit: () => edit });
   store.onError = (e) => { console.error(e); lastError = (e && e.code === "permission-denied") ? "Accès refusé : vérifiez le lien famille." : "Problème de synchronisation : " + (e && e.message || e); render(); };
-  for (const c of COLLS) store.sub(c, (arr) => { S[c] = arr; loaded.add(c); if (lastError) lastError = ""; scheduleRender(); });
+  // Une collection refusée compte quand même comme chargée (liste vide) ; son erreur reste affichée tant qu'elle ne répond pas.
+  let errCol = "";
+  for (const c of COLLS) store.sub(c,
+    (arr) => { S[c] = arr; loaded.add(c); if (lastError && (!errCol || errCol === c)) { lastError = ""; errCol = ""; } scheduleRender(); },
+    () => { errCol = c; loaded.add(c); scheduleRender(); });
   trySeed();
   render();
 }
@@ -100,7 +129,7 @@ function newCode() {
 }
 
 /* ---------- Rendu ---------- */
-let pending = false;
+let pending = false, lastBanner = null, lastOverlay = "";
 function scheduleRender() {
   if (pending) return;
   pending = true;
@@ -129,7 +158,7 @@ function restoreForms(saved) {
   for (const [k, v] of Object.entries(saved)) {
     const f = document.querySelector(`#app form[data-form="${k}"]`);
     if (!f || k === "reglages" || k === "alertes") continue; // les réglages se réaffichent avec les valeurs enregistrées
-    for (const [n, val] of Object.entries(v)) { const el = f.elements[n]; if (el && el.type !== "checkbox" && val !== "") el.value = val; }
+    for (const [n, val] of Object.entries(v)) { const el = f.elements[n]; if (el && el.type === "checkbox") { if (k === "killer-start") el.checked = val; } else if (el && val !== "") el.value = val; }
     if (v.devise) { f.querySelectorAll("[data-devise]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.devise === v.devise)); conv(f); }
   }
 }
@@ -139,14 +168,22 @@ function render() {
   if (typing()) { deferred = true; return; }
   const saved = saveForms();
   let app = $("#app");
-  if (!app) { document.body.innerHTML = '<div id="banner"></div><div id="app"></div>'; app = $("#app"); }
-  const ready = COLLS.every((c) => loaded.has(c));
+  if (!app) { document.body.innerHTML = '<div id="banner"></div><div id="app"></div>'; app = $("#app"); lastBanner = null; }
+  const ready = ESSENTIELLES.every((c) => loaded.has(c));
+  const jeuxPrets = loaded.has("jeu") && loaded.has("chasse");
   const al = bandeau(R());
-  const alerte = al ? `<div class="banner alerte"><span>${esc(al.texte)}</span> <button class="btn small" type="button" data-act="alerte-stop" data-k="${al.stopKey}">${esc(al.bouton)}</button></div>` : "";
+  const cri = al && vamp ? `<b>${/Vol/.test(al.stopKey) ? "🦇 Le Comte s'envole bientôt !" : "🦇 Le Comte doit signer le registre !"}</b> ` : "";
+  const alerte = al ? `<div class="banner alerte"><span>${cri}${esc(al.texte)}</span> <button class="btn small" type="button" data-act="alerte-stop" data-k="${al.stopKey}">${esc(al.bouton)}</button></div>` : "";
   const banner = alerte + (lastError ? `<div class="banner err">${esc(lastError)}</div>` : (!navigator.onLine ? `<div class="banner">Hors ligne : tout marche, vos changements partiront dès que le réseau revient.</div>` : ""));
-  $("#banner").innerHTML = banner;
-  const V = { programme: vProgramme, valise: vValise, depenses: vDepenses, infos: vInfos, reglages: vReglages }[view] || vProgramme;
-  app.innerHTML = (ready ? V() : `<section class="band"><div class="wrap"><p class="empty">Chargement du carnet…</p></div></section>`) + nav();
+  if (banner !== lastBanner) { lastBanner = banner; $("#banner").innerHTML = banner; }
+  // L'écran de la morsure a sa place à lui : on ne le redessine que s'il change (sinon l'animation repartirait).
+  const oh = jeuxPrets ? overlayJeu() : "";
+  let ov = $("#overlay"); if (!ov) { ov = document.createElement("div"); ov.id = "overlay"; document.body.append(ov); lastOverlay = ""; }
+  if (oh !== lastOverlay) { lastOverlay = oh; ov.innerHTML = oh; }
+  if (view === "jeux" && !vamp) view = "programme";
+  if (view === "jeux" && jeuxPrets) semerChasse();
+  const V = { programme: vProgramme, valise: vValise, depenses: vDepenses, infos: vInfos, reglages: vReglages, jeux: vJeux }[view] || vProgramme;
+  app.innerHTML = (ready && (view !== "jeux" || jeuxPrets) ? V() : `<section class="band"><div class="wrap"><p class="empty">Chargement du carnet…</p></div></section>`) + nav();
   restoreForms(saved);
   if (view === "programme" && ready && !scrolledToday) {
     scrolledToday = true;
@@ -158,7 +195,10 @@ function render() {
 function nav() {
   const b = (id, i, l) => `<button type="button" data-view="${id}" ${view === id ? 'aria-current="page"' : ""}><span class="i" aria-hidden="true">${i}</span>${l}</button>`;
   const canEdit = view !== "reglages" && view !== "depenses";
-  return `<nav class="bottom" aria-label="Menu">${b("programme", "🗺️", "Programme")}${b("valise", "🧳", "Valise")}${b("depenses", "💶", "Dépenses")}${b("infos", "💡", "Infos")}${b("reglages", "⚙️", "Réglages")}</nav>` +
+  const items = vamp
+    ? b("programme", "🦇", "Itinéraire") + b("valise", "⚰️", "Cercueil") + b("depenses", "🩸", "Tribut") + b("infos", "📜", "Grimoire") + b("jeux", "🧛", "Jeux") + b("reglages", "🕯️", "Crypte")
+    : b("programme", "🗺️", "Programme") + b("valise", "🧳", "Valise") + b("depenses", "💶", "Dépenses") + b("infos", "💡", "Infos") + b("reglages", "⚙️", "Réglages");
+  return `<nav class="bottom" aria-label="Menu">${items}</nav>` +
     (canEdit ? `<button type="button" class="btn fab" data-act="toggle-edit" aria-pressed="${edit}">${edit ? "✓ Terminer" : "✏️ Modifier"}</button>` : "");
 }
 
@@ -178,10 +218,10 @@ function vProgramme() {
   let decompte = null;
   if (first) {
     const avant = Math.round((d(first) - d(today)) / jourMs);
-    if (avant > 1) decompte = [`J-${avant}`, "avant le départ"];
-    else if (avant === 1) decompte = ["Demain !", "on part demain"];
-    else if (today <= last) decompte = [`Jour ${Math.round((d(today) - d(first)) / jourMs) + 1}`, `sur ${jours.length}, profitez !`];
-    else decompte = ["Souvenirs", "le voyage est fini"];
+    if (avant > 1) decompte = Vt([`J-${avant}`, "avant le départ"], [`${avant} nuits`, "avant le réveil du Comte"]);
+    else if (avant === 1) decompte = Vt(["Demain !", "on part demain"], ["Ce soir", "on sort du cercueil"]);
+    else if (today <= last) { const n = Math.round((d(today) - d(first)) / jourMs) + 1; decompte = Vt([`Jour ${n}`, `sur ${jours.length}, profitez !`], [`Nuit ${n}`, `sur ${jours.length}, la chasse est ouverte`]); }
+    else decompte = Vt(["Souvenirs", "le voyage est fini"], ["Souvenirs", "le Comte retourne dormir"]);
   }
   const keys = [];
   if (decompte) keys.push(decompte);
@@ -242,9 +282,10 @@ function vValise() {
   const ok = items.filter((v) => v.fait).length;
   const pct = items.length ? Math.round((ok / items.length) * 100) : 0;
   return `<section class="band sec"><div class="wrap">
-    <h2>Valise et choses à faire</h2>
+    <h2>${Vt("Valise et choses à faire", "Le cercueil à préparer")}</h2>
     <p class="lead">${ok} sur ${items.length} prêts. Chacun coche ce qu'il a fait : tout le monde le voit.</p>
     <div class="progress"><i style="width:${pct}%"></i></div>
+    ${vamp ? `<h3 class="g">Contre les vampires</h3><ul class="check"><li class="${localStorage.getItem("bucarest-ail") ? "done" : ""}"><input type="checkbox" data-act="ail" ${localStorage.getItem("bucarest-ail") ? "checked" : ""} aria-label="Ail"><span class="txt">Ail (pour se défendre)</span><span class="qui">sur ce téléphone</span></li></ul>` : ""}
     ${groupes.map((g) => `<h3 class="g">${esc(g)}</h3><ul class="check">${items.filter((v) => (v.groupe || "Divers") === g).map((v) => `
       <li class="${v.fait ? "done" : ""}"><input type="checkbox" data-act="valise-fait" data-id="${esc(v.id)}" ${v.fait ? "checked" : ""} aria-label="${esc(v.texte)}">
       <span class="txt">${rich(v.texte)}</span>${v.qui ? `<span class="qui">${esc(v.qui)}</span>` : ""}
@@ -275,13 +316,13 @@ function vDepenses() {
   const byCat = CATS.map((c) => [c, deps.filter((d) => (d.categorie || "Autre") === c).reduce((s, d) => s + depEur(d), 0)]).filter(([, v]) => v > 0);
   const groups = [...jours.map((j) => [j.id, dateFR(j.date)]), ["", "Hors programme"]];
   const trajets = sumCost(S.etapes, "move"), entrees = sumCost(S.etapes, "stop");
-  const budgetCard = `<div class="card"><h3>Budget sur place</h3>${budget > 0 ? `
+  const budgetCard = `<div class="card"><h3>${Vt("Budget sur place", "🩸 La poche de sang (budget)")}</h3>${budget > 0 ? `
       <p><b>${eur(total)}</b> dépensés sur ${eur(budget)}. ${total <= budget ? `Il reste <b>${eur(budget - total)}</b>.` : `Dépassement de <b>${eur(total - budget)}</b>.`}</p>
       <div class="progress${total > budget ? " over" : ""}"><i style="width:${Math.min(100, Math.round((total / budget) * 100))}%"></i></div>`
       : `<p>${eur(total)} dépensés. Pas de budget fixé : on le règle dans les réglages.</p>`}
       <p class="hint" style="margin-top:8px">Prévu par le programme : ≈ ${eur(trajets)} de trajets et ${eur(entrees)} d'entrées.${r.dejaPaye ? ` Déjà payé avant de partir : ${eur(r.dejaPaye)} (${esc(r.dejaPayeNote || "hôtel et vols")}).` : ""}</p></div>`;
   return `<section class="band sec"><div class="wrap">
-    <h2>Dépenses</h2>
+    <h2>${Vt("Dépenses", "Le tribut du Comte")}</h2>
     <div class="cards" style="margin-bottom:18px">${budgetCard}
       <div class="card"><h3>Total : ${eur(total)}</h3>${byCat.length ? `<table>${byCat.map(([c, v]) => `<tr><td>${c}</td><td class="n">${eur(v)}</td></tr>`).join("")}</table>` : `<p>Aucune dépense pour l'instant.</p>`}</div>
     </div>
@@ -304,7 +345,7 @@ function vInfos() {
   const list = [...S.infos].sort(byOrdre);
   const block = (type, titre) => `<h2 style="margin-top:8px">${titre}</h2><div class="cards" style="margin-bottom:28px">${list.filter((c) => c.type === type).map((c) => `<div class="card"><h3>${esc(c.titre)}</h3><p>${rich(c.texte)}</p>${edit ? `<div class="edit-row"><button class="btn small" type="button" data-act="edit-info" data-id="${esc(c.id)}">✏️ Modifier</button></div>` : ""}</div>`).join("")}</div>
     ${edit ? `<p style="margin:-12px 0 28px"><button class="btn small primary" type="button" data-act="add-info" data-type="${type}">+ Ajouter</button></p>` : ""}`;
-  return `<section class="band sec"><div class="wrap">${block("info", "À savoir avant de partir")}${block("astuce", "Astuces")}</div></section>`;
+  return `<section class="band sec"><div class="wrap">${block("info", Vt("À savoir avant de partir", "Le grimoire : à savoir"))}${block("astuce", Vt("Astuces", "Les secrets du Comte"))}</div></section>`;
 }
 
 /* ---------- Réglages ---------- */
@@ -313,7 +354,10 @@ function vReglages() {
   const link = location.origin + location.pathname + "#f=" + code;
   const online = store.mode === "cloud";
   return `<section class="band sec"><div class="wrap" style="max-width:720px">
-    <h2>Réglages</h2>
+    <h2>${Vt("Réglages", "La crypte (réglages)")}</h2>
+    <div class="card vamp-card" style="margin-bottom:18px"><h3>🦇 Mode vampire</h3>
+      <p>${vamp ? "Le Comte veille sur ce téléphone. Les jeux sont dans l'onglet 🧛 Jeux." : "Tout le carnet passe en mode Dracula, avec deux jeux pour les filles."} Sur ce téléphone seulement.</p>
+      <div class="row"><button class="btn ${vamp ? "" : "primary"}" type="button" data-act="theme">${vamp ? "Revenir au mode normal" : "Passer en mode vampire"}</button></div></div>
     <form class="inline" data-form="reglages">
       <div class="f2"><label class="f"><span>Taux : 1 € = … lei</span><input name="taux" inputmode="decimal" value="${esc(String(r.taux ?? "").replace(".", ","))}"></label>
       <label class="f"><span>Budget sur place (€)</span><input name="budget" inputmode="decimal" value="${esc(r.budget ? String(r.budget).replace(".", ",") : "")}" placeholder="Aucun"></label></div>
@@ -498,9 +542,20 @@ document.addEventListener("click", (e) => {
   if (v) { view = v.dataset.view; localStorage.setItem("bucarest-vue", view); render(); scrollTo(0, 0); return; }
   const dv = e.target.closest("[data-devise]");
   if (dv) { const f = dv.closest("form"); f.querySelectorAll("[data-devise]").forEach((b) => b.setAttribute("aria-pressed", b === dv)); f.devise.value = dv.dataset.devise; conv(f); return; }
+  // Mode vampire : toucher 3 fois le titre fait rire le Comte.
+  if (vamp && e.target.closest(".hero h1")) {
+    const t = Date.now(); rires = [...rires.filter((x) => t - x < 1500), t];
+    if (rires.length >= 3) { rires = []; toast("🧛 Mwahahaha !"); chauvesSouris(); }
+  }
   const a = e.target.closest("[data-act]"); if (!a) return;
   const id = a.dataset.id, act = a.dataset.act;
-  if (act === "toggle-edit") { edit = !edit; localStorage.setItem("bucarest-edit", edit ? "1" : "0"); render(); }
+  if (actJeu(act, a)) return;
+  if (act === "theme") {
+    vamp = !vamp; localStorage.setItem("bucarest-theme", vamp ? "vampire" : "normal");
+    applyTheme(true); toast(vamp ? "🦇 Bienvenue dans la nuit…" : "☀️ Retour au grand jour"); render();
+  }
+  else if (act === "ail") { if (a.checked) localStorage.setItem("bucarest-ail", "1"); else localStorage.removeItem("bucarest-ail"); if (a.checked) toast("🧄 Te voilà protégé(e)"); render(); }
+  else if (act === "toggle-edit") { edit = !edit; localStorage.setItem("bucarest-edit", edit ? "1" : "0"); render(); }
   else if (act === "fait") { const x = S.etapes.find((s) => s.id === id); if (x) store.patch("etapes", id, { fait: !x.fait }); }
   else if (act === "edit-etape") editEtape(S.etapes.find((s) => s.id === id));
   else if (act === "details") showDetails(S.etapes.find((s) => s.id === id));
@@ -513,7 +568,7 @@ document.addEventListener("click", (e) => {
   else if (act === "edit-hero") editHero();
   else if (act === "edit-info") editInfo(S.infos.find((c) => c.id === id));
   else if (act === "add-info") editInfo(null, a.dataset.type);
-  else if (act === "valise-fait") { const x = S.valise.find((s) => s.id === id); if (x) store.patch("valise", id, { fait: a.checked }); }
+  else if (act === "valise-fait") { const x = S.valise.find((s) => s.id === id); if (x) { store.patch("valise", id, { fait: a.checked }); if (vamp && a.checked) toast(VALISE_VAMP[Math.floor(Math.random() * VALISE_VAMP.length)]); } }
   else if (act === "edit-valise") editValise(S.valise.find((s) => s.id === id));
   else if (act === "valise-reset") { if (confirm("Décocher toute la valise pour tout le monde ?")) S.valise.filter((v) => v.fait).forEach((v) => store.patch("valise", v.id, { fait: false })); }
   else if (act === "edit-dep") editDep(S.depenses.find((d) => d.id === id));
@@ -536,18 +591,19 @@ document.addEventListener("submit", (e) => {
   e.preventDefault();
   const fd = Object.fromEntries(new FormData(f));
   const kind = f.dataset.form;
+  if (submitJeu(kind, fd, f)) { deferred = false; document.activeElement?.blur(); setTimeout(render, 0); return; }
   if (kind === "add-valise") {
     store.put("valise", uid(), { texte: fd.texte.trim(), groupe: fd.groupe.trim() || "Divers", qui: fd.qui.trim(), fait: false, ordre: Math.max(-10, ...S.valise.map((v) => v.ordre ?? 0)) + 10 });
-    f.reset(); toast("Ajouté");
+    f.reset(); toast(Vt("Ajouté", "⚰️ Ajouté au cercueil"));
   } else if (kind === "add-dep") {
     const m = num(fd.montant); if (m === null) return toast("Montant illisible");
     const taux = R().taux || 5;
     store.put("depenses", uid(), { libelle: fd.libelle.trim(), montant: m, devise: fd.devise, eur: fd.devise === "RON" ? m / taux : m, categorie: fd.categorie, jour: fd.jour, cree: Date.now() });
-    f.libelle.value = ""; f.montant.value = ""; conv(f); f.libelle.blur(); f.montant.blur(); toast("Dépense ajoutée");
+    f.libelle.value = ""; f.montant.value = ""; conv(f); f.libelle.blur(); f.montant.blur(); toast(Vt("Dépense ajoutée", "🩸 Tribut versé"));
   } else if (kind === "reglages") {
     const t = num(fd.taux); if (!t || t <= 0) return toast("Taux illisible");
     store.patch("reglages", "general", { taux: t, budget: num(fd.budget) || 0, dejaPaye: num(fd.dejaPaye) || 0 });
-    document.activeElement?.blur(); toast("Enregistré");
+    document.activeElement?.blur(); toast(Vt("Enregistré", "🩸 Scellé dans le sang"));
   } else if (kind === "alertes") {
     const r0 = R(), patch = {};
     for (const t of TRAJETS) for (const [k, stop] of [["enreg" + t.cle, t.stopEnreg], ["vol" + t.cle, t.stopVol]]) {
@@ -557,7 +613,7 @@ document.addEventListener("submit", (e) => {
       if (v !== (r0[k] || DEFAUTS[k])) patch[stop] = false; // nouvelle heure : rappels réactivés
     }
     store.patch("reglages", "general", patch);
-    document.activeElement?.blur(); toast("Heures enregistrées");
+    document.activeElement?.blur(); toast(Vt("Heures enregistrées", "🩸 Heures scellées dans le sang"));
   }
   deferred = false; setTimeout(render, 0);
 });
@@ -625,7 +681,7 @@ const SKY = `<svg class="sky" viewBox="0 0 1200 330" preserveAspectRatio="xMidYM
 <g><rect x="420" y="214" width="400" height="86" fill="#efe6d8"/><rect x="420" y="214" width="400" height="86" fill="url(#win)"/><rect x="730" y="214" width="90" height="86" fill="#000" opacity=".12"/><rect x="460" y="182" width="320" height="34" fill="#e9dfcf"/><rect x="460" y="182" width="320" height="34" fill="url(#win)"/><rect x="510" y="158" width="220" height="26" fill="#efe6d8"/><rect x="580" y="120" width="80" height="40" fill="#e9dfcf"/><rect x="580" y="120" width="80" height="40" fill="url(#col)"/><rect x="596" y="102" width="48" height="20" fill="#efe6d8"/><rect x="580" y="120" width="80" height="3" fill="#fff"/><rect x="420" y="214" width="400" height="3" fill="#fff" opacity=".8"/><rect x="640" y="120" width="20" height="40" fill="#000" opacity=".12"/></g>
 <g><rect x="930" y="238" width="86" height="62" fill="#7a4a2b"/><rect x="990" y="238" width="26" height="62" fill="#5c361f"/><path d="M918 242 L973 196 L1028 242Z" fill="#4a2d1b"/><path d="M918 242 L973 196 L1028 242Z" fill="url(#shingle)" opacity=".6"/><rect x="963" y="168" width="20" height="30" fill="#6b3f24"/><path d="M958 170 L973 70 L988 170Z" fill="#4a2d1b"/><path d="M973 70 L988 170 H973Z" fill="#33200f"/><path d="M973 54 V72 M967 60 H979" stroke="#f7c51e" stroke-width="3"/><rect x="960" y="262" width="22" height="38" rx="10" fill="#2a1a0e"/></g>
 <use href="#tree" x="196" y="250" width="34" height="52"/><use href="#tree" x="360" y="246" width="44" height="58"/><use href="#tree" x="828" y="244" width="46" height="60"/><use href="#tree" x="878" y="256" width="34" height="48"/><use href="#tree" x="1030" y="246" width="44" height="58"/><use href="#tree" x="1090" y="254" width="36" height="50"/><use href="#tree" x="24" y="250" width="40" height="54"/>
-<rect y="298" width="1200" height="32" fill="#173d2a"/><path d="M0 312 H1200" stroke="#f7c51e" stroke-width="3" stroke-dasharray="14 10" opacity=".8"/></svg>`;
+<rect y="298" width="1200" height="32" fill="#173d2a"/><path d="M0 312 H1200" stroke="#f7c51e" stroke-width="3" stroke-dasharray="14 10" opacity=".8"/><g class="sky-bats" fill="#120206"><path transform="translate(980 150) scale(1.6)" d="M0 4C-4-2-10-4-20-2C-15 0-14 4-16 8C-11 5-7 6-4 9C-2 6 2 6 4 9C7 6 11 5 16 8C14 4 15 0 20-2C10-4 4-2 0 4Z"/> <path transform="translate(1050 190) scale(1.1)" d="M0 4C-4-2-10-4-20-2C-15 0-14 4-16 8C-11 5-7 6-4 9C-2 6 2 6 4 9C7 6 11 5 16 8C14 4 15 0 20-2C10-4 4-2 0 4Z"/> <path transform="translate(900 110) scale(0.9)" d="M0 4C-4-2-10-4-20-2C-15 0-14 4-16 8C-11 5-7 6-4 9C-2 6 2 6 4 9C7 6 11 5 16 8C14 4 15 0 20-2C10-4 4-2 0 4Z"/> <path transform="translate(240 90) scale(1.2)" d="M0 4C-4-2-10-4-20-2C-15 0-14 4-16 8C-11 5-7 6-4 9C-2 6 2 6 4 9C7 6 11 5 16 8C14 4 15 0 20-2C10-4 4-2 0 4Z"/> <path transform="translate(330 60) scale(0.8)" d="M0 4C-4-2-10-4-20-2C-15 0-14 4-16 8C-11 5-7 6-4 9C-2 6 2 6 4 9C7 6 11 5 16 8C14 4 15 0 20-2C10-4 4-2 0 4Z"/> <path transform="translate(700 70) scale(1)" d="M0 4C-4-2-10-4-20-2C-15 0-14 4-16 8C-11 5-7 6-4 9C-2 6 2 6 4 9C7 6 11 5 16 8C14 4 15 0 20-2C10-4 4-2 0 4Z"/></svg>`;
 
 const ART = {
   plane: '<svg viewBox="0 0 300 200" role="img" aria-label="Avion au-dessus des collines"><rect width="300" height="200" fill="#0a2563"/><circle cx="230" cy="60" r="28" fill="#f7c51e"/><path d="M0 150 Q80 110 160 140 T300 130 V200 H0Z" fill="#2c4a96"/><path d="M0 170 Q100 140 200 165 T300 160 V200 H0Z" fill="#173d2a"/><g transform="translate(70 70) rotate(-12)"><rect x="0" y="18" width="120" height="16" rx="8" fill="#fff"/><path d="M40 24 L70 -14 L84 -14 L70 24Z" fill="#dbe5ff"/><path d="M48 30 L78 64 L90 64 L74 30Z" fill="#b9c4dd"/><path d="M4 22 L-6 2 L8 2 L18 20Z" fill="#d0172b"/><circle cx="104" cy="26" r="3" fill="#0a2563"/></g></svg>',

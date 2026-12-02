@@ -6,12 +6,12 @@ service cloud.firestore {
   match /databases/{database}/documents {
     match /familles/{famille}/{coll}/{doc} {
       allow get, list: if famille.size() >= 16
-        && coll in ['reglages', 'jours', 'etapes', 'infos', 'valise', 'depenses', 'abonnes', 'alertes'];
+        && coll in ['reglages', 'jours', 'etapes', 'infos', 'valise', 'depenses', 'abonnes', 'alertes', 'jeu', 'chasse'];
       allow create, update: if famille.size() >= 16
-        && coll in ['reglages', 'jours', 'etapes', 'infos', 'valise', 'depenses', 'abonnes', 'alertes']
+        && coll in ['reglages', 'jours', 'etapes', 'infos', 'valise', 'depenses', 'abonnes', 'alertes', 'jeu', 'chasse']
         && request.resource.data.size() <= 30;
       allow delete: if famille.size() >= 16
-        && coll in ['jours', 'etapes', 'infos', 'valise', 'depenses', 'abonnes'];
+        && coll in ['jours', 'etapes', 'infos', 'valise', 'depenses', 'abonnes', 'jeu', 'chasse'];
     }
   }
 }

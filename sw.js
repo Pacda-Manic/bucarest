@@ -1,10 +1,10 @@
 // Service worker : garde l'appli dans le téléphone pour qu'elle s'ouvre sans réseau.
 // Changer VERSION à chaque mise en ligne pour que les téléphones prennent la nouvelle version.
-const VERSION = "v8";
+const VERSION = "v9";
 const CACHE = "bucarest-" + VERSION;
 const FONTS = "bucarest-polices";
 const FILES = [
-  "./", "./index.html", "./style.css", "./app.js", "./store.js", "./config.js", "./alertes-commun.js",
+  "./", "./index.html", "./style.css", "./app.js", "./store.js", "./config.js", "./alertes-commun.js", "./jeux.js",
   "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png",
   "./vendor/firebase-app.js", "./vendor/firebase-firestore.js",
 ];
@@ -13,9 +13,14 @@ const FILES = [
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
-  e.waitUntil(self.registration.showNotification(d.title || "Bucarest en famille", {
-    body: d.body || "", tag: d.tag || "bucarest", renotify: true,
-    icon: "icons/icon-192.png", badge: "icons/icon-192.png", data: { url: "./" },
+  // En mode vampire (choisi sur ce téléphone), le titre prend l'accent du Comte ; le texte reste clair.
+  e.waitUntil(caches.open("pref-bucarest").then((c) => c.match("./theme")).then((r) => (r ? r.text() : "")).catch(() => "").then((theme) => {
+    let title = d.title || "Bucarest en famille";
+    if (theme === "vampire") title = title.replace(/^🛫 Vol (aller|retour) à/u, "🦇 Le Comte s'envole ($1) à").replace(/^✈️|^⚠️/u, "🦇");
+    return self.registration.showNotification(title, {
+      body: d.body || "", tag: d.tag || "bucarest", renotify: true,
+      icon: "icons/icon-192.png", badge: "icons/icon-192.png", data: { url: "./" },
+    });
   }));
 });
 

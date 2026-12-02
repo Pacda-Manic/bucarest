@@ -132,7 +132,7 @@ nav.bottom button[aria-current=page]{color:var(--yel)}
 .fab[aria-pressed=true]{background:var(--red);color:#fff;border-color:var(--red)}
 .banner{position:sticky;top:0;z-index:30;background:var(--yel);color:#13203f;font-size:14px;font-weight:600;padding:8px max(5vw,16px);padding-top:calc(8px + env(safe-area-inset-top))}
 .banner.err{background:var(--red);color:#fff}
-.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(140px + env(safe-area-inset-bottom));z-index:40;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;font-weight:600;max-width:90vw}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(140px + env(safe-area-inset-bottom));z-index:70;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;font-weight:600;max-width:90vw}
 
 /* Accueil (code famille) */
 .welcome{min-height:100vh;display:grid;place-items:center;background:var(--deep);color:#fff;padding:24px}
@@ -145,7 +145,7 @@ nav.bottom button[aria-current=page]{color:var(--yel)}
 @media(max-width:600px){.dhead{grid-template-columns:minmax(0,1fr)}.dhead svg{max-width:240px}.cols{grid-template-columns:minmax(0,1fr)}ol.tl::before{left:66px}.stop,.move{grid-template-columns:52px minmax(0,1fr);gap:30px}.stop::before{left:60px}.t{font-size:18px}.add-row{margin-left:82px}table{font-size:14px}th,td{padding:7px 4px}}
 @media(prefers-reduced-motion:no-preference){.sun{animation:rise 2.4s ease-out both}@keyframes rise{from{transform:translateY(40px);opacity:.2}to{transform:none;opacity:1}}}
 
-/* Fiche D�tails */
+/* Fiche Détails */
 .fiche{padding:20px;overflow-y:auto;max-height:90vh}
 .fiche h2{font-size:28px;margin-bottom:8px}
 .fiche p{margin:0 0 12px;line-height:1.6}
@@ -156,3 +156,73 @@ nav.bottom button[aria-current=page]{color:var(--yel)}
 .banner.alerte{background:var(--red);color:#fff;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:15px}
 .banner.alerte .btn{background:#fff;color:var(--red);border-color:#fff}
 
+/* ---------- Mode vampire (classe .vamp sur <html>, choisi dans Réglages, par téléphone) ---------- */
+html.vamp{color-scheme:dark;--bg:#0e0608;--ink:#f3e9dc;--mute:#b9a49a;--blue:#9b0c1f;--deep:#1a0509;--yel:#c9a24a;--red:#e0233a;--green:#5a7a4a;--soft:#1a0b0f;--line:#3d1a21;--card:#160a0d;--accent:#e0233a}
+.vamp h1,.vamp h2,.vamp .keys b{font-family:"Pirata One",Fraunces,Georgia,serif;font-weight:400;letter-spacing:.01em}
+.vamp .hero h1{font-size:clamp(38px,7vw,72px);color:#f3e9dc;text-shadow:0 2px 0 #6d0612}
+.vamp .hero{position:relative;background:linear-gradient(#2a050c,#120306)}
+.vamp .hero::before{content:"";position:absolute;left:0;right:0;top:0;height:46px;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='46' viewBox='0 0 240 46'%3E%3Cg fill='%23a3081c'%3E%3Crect width='240' height='7'/%3E%3Crect x='16' width='7' height='20' rx='3.5'/%3E%3Ccircle cx='19.5' cy='21' r='5'/%3E%3Crect x='58' width='5' height='11' rx='2.5'/%3E%3Ccircle cx='60.5' cy='12' r='3.5'/%3E%3Crect x='96' width='8' height='31' rx='4'/%3E%3Ccircle cx='100' cy='32' r='6'/%3E%3Crect x='141' width='5' height='14' rx='2.5'/%3E%3Ccircle cx='143.5' cy='15' r='4'/%3E%3Crect x='186' width='7' height='24' rx='3.5'/%3E%3Ccircle cx='189.5' cy='25' r='5'/%3E%3Crect x='222' width='4' height='9' rx='2'/%3E%3C/g%3E%3C/svg%3E") repeat-x top/240px 46px}
+.vamp .hero p,.vamp .keys span{color:#e6d3c6}
+.vamp .keys li{background:rgba(160,10,30,.14);border-color:rgba(224,35,58,.35)}
+.vamp .keys b{font-size:24px;color:#e0233a;white-space:normal}
+.vamp .sky,.vamp .dhead svg{filter:grayscale(1) sepia(1) hue-rotate(-48deg) saturate(3.2) brightness(.55) contrast(1.1)}
+.sky-bats{display:none}
+.vamp .sky-bats{display:inline}
+.vamp .hero .btn{background:rgba(160,10,30,.2);border-color:rgba(224,35,58,.5)}
+.vamp nav.tabs a.today{outline-color:var(--red)}
+.vamp nav.tabs a:hover,.vamp nav.tabs a:focus-visible{background:var(--red);color:#fff}
+.vamp .btn[aria-pressed=true]{background:#6d0612;color:#fff;border-color:#6d0612}
+.vamp .chip.cost{border-color:#7a2a33}
+/* Les étapes faites et la valise cochée : deux marques de morsure */
+.vamp .stop.done::before{background:radial-gradient(circle at 32% 50%,#e0233a 0 2.5px,transparent 3px),radial-gradient(circle at 68% 50%,#e0233a 0 2.5px,transparent 3px),#2a0a10;border-color:#e0233a}
+.vamp .stop.done h3{text-decoration-color:#e0233a}
+.vamp ul.check input[type=checkbox]{appearance:none;-webkit-appearance:none;border:2px solid #7a2a33;border-radius:50%;background:#1a0b0f;cursor:pointer}
+.vamp ul.check input[type=checkbox]:checked{border-color:#e0233a;background:radial-gradient(circle at 33% 52%,#e0233a 0 3px,transparent 3.5px),radial-gradient(circle at 67% 52%,#e0233a 0 3px,transparent 3.5px),#2a0a10}
+.vamp ul.check input[type=checkbox]:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+/* Barres de progression en poche de sang */
+.vamp .progress{height:16px;border:2px solid #5a1520;background:#12070a;border-radius:6px 6px 12px 12px}
+.vamp .progress i{background:linear-gradient(90deg,#5a0410,#c3122a);border-radius:2px 2px 9px 9px}
+.vamp .progress.over i{background:linear-gradient(90deg,#c3122a,#ff3b52)}
+.vamp nav.bottom{grid-template-columns:repeat(6,1fr);background:#14040a;border-top:2px solid #6d0612}
+.vamp nav.bottom button{font-size:11px;color:#d8c3b8}
+.vamp nav.bottom button[aria-current=page]{color:#ff4a60}
+.vamp .banner{background:#c9a24a}
+.vamp .banner.alerte,.vamp .banner.err{background:#8a0718;color:#fff}
+.vamp .banner.alerte .btn{color:#8a0718}
+.vamp dialog::backdrop{background:rgba(20,0,5,.7)}
+.vamp .toast{background:#6d0612;color:#fff;border:1px solid #e0233a}
+.vamp-card{border-color:#6d0612}
+html:not(.vamp) .vamp-card{background:linear-gradient(135deg,#1a0509,#4a0812);color:#f3e9dc;border-color:#1a0509}
+html:not(.vamp) .vamp-card p{color:#e6d3c6}
+/* Chauves-souris qui traversent l'écran */
+.bat{position:fixed;left:-60px;z-index:60;pointer-events:none;animation:vol 2.6s ease-in forwards;filter:brightness(.4) sepia(1) hue-rotate(-50deg) saturate(4)}
+@keyframes vol{0%{transform:translate(0,0) rotate(-8deg)}25%{transform:translate(30vw,-6vh) rotate(6deg)}50%{transform:translate(60vw,4vh) rotate(-6deg)}75%{transform:translate(90vw,-5vh) rotate(8deg)}100%{transform:translate(125vw,2vh) rotate(0)}}
+
+/* ---------- Jeux ---------- */
+.jeux .seg button{padding:0 18px}
+.jeux .seg button[aria-pressed=true]{background:var(--red);color:#fff}
+.secret{border:2px dashed var(--red)}
+.secret p{margin:0 0 8px}
+.secret .gros{font:400 32px/1.1 "Pirata One",Fraunces,serif;color:var(--red)}
+.mordre{min-height:58px;font-size:17px;width:100%}
+.card.mort{border-color:#555;opacity:.9}
+.card.gagnant{border:2px solid var(--yel);margin-bottom:14px}
+.card.gagnant h3{color:var(--yel)}
+ul.journal{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+ul.journal li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+ul.chasse{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}
+ul.chasse li{display:flex;gap:6px;align-items:center}
+ul.chasse li > button:first-child{flex:1;display:flex;gap:10px;align-items:center;justify-content:space-between;text-align:left;min-height:52px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+ul.chasse li.trouve > button:first-child{border-color:#6d0612;background:#2a0a10}
+ul.chasse li.trouve .txt{text-decoration:line-through;text-decoration-color:var(--red);color:var(--mute)}
+ul.chasse li.mien > button:first-child{border:2px solid var(--red)}
+ul.chasse .qui{font-size:13px;font-weight:600;white-space:nowrap;color:#ff6b7d}
+/* La morsure, en plein écran sur le téléphone de la victime */
+.morsure{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:24px;text-align:center;color:#fff;background:radial-gradient(circle at 50% 40%,#9b0c1f,#1a0205 75%);animation:mordu .5s ease-out}
+.morsure > div{max-width:420px;display:grid;gap:14px}
+.morsure h2{font:400 clamp(36px,10vw,56px)/1.05 "Pirata One",Fraunces,serif}
+.morsure p{margin:0;font-size:17px}
+.morsure .bats{font-size:40px;letter-spacing:12px}
+.morsure .btn{min-height:52px}
+@keyframes mordu{0%{transform:scale(1.15)}60%{transform:scale(.97)}100%{transform:none}}
+@media(prefers-reduced-motion:reduce){.morsure{animation:none}}
