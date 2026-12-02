@@ -1,0 +1,9 @@
+# Contenu privé du voyage : il reste sur l'ordinateur et dans la base Firebase, jamais sur GitHub.
+seed.js
+node_modules/
+.firebase/
+*.log
+
+code-famille.txt
+firestore.rules.prive
+firebase-debug.log

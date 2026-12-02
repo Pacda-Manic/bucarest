@@ -1,0 +1,16 @@
+rules_version = '2';
+// Chaque famille a son carnet sous familles/{code}. Sans le code, impossible de lire ou d'écrire :
+// la liste des familles elle-même n'est lisible par personne.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /familles/{famille}/{coll}/{doc} {
+      allow get, list: if famille.size() >= 16
+        && coll in ['reglages', 'jours', 'etapes', 'infos', 'valise', 'depenses'];
+      allow create, update: if famille.size() >= 16
+        && coll in ['reglages', 'jours', 'etapes', 'infos', 'valise', 'depenses']
+        && request.resource.data.size() <= 30;
+      allow delete: if famille.size() >= 16
+        && coll in ['jours', 'etapes', 'infos', 'valise', 'depenses'];
+    }
+  }
+}

@@ -1,0 +1,3 @@
+{
+  "firestore": { "rules": "firestore.rules.prive", "database": "(default)", "location": "eur3" }
+}

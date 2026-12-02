@@ -1,0 +1,547 @@
+import { FIREBASE } from "./config.js";
+import { openStore, COLLS } from "./store.js";
+
+/* ---------- Petits outils ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const rich = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
+const eur = (n) => (Math.round((n || 0) * 100) / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
+const lei = (n) => (Math.round((n || 0) * 100) / 100).toLocaleString("fr-FR", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + " lei";
+const num = (s) => { const v = String(s ?? "").replace(/[\s€]/g, "").replace(/lei$/i, ""); if (!/^-?\d+([.,]\d+)?$/.test(v)) return null; const n = parseFloat(v.replace(",", ".")); return Number.isFinite(n) ? n : null; };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const byOrdre = (a, b) => (a.ordre ?? 0) - (b.ordre ?? 0) || String(a.id).localeCompare(String(b.id));
+const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const dateFR = (iso) => { if (!iso) return ""; const s = new Date(iso + "T12:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }); return s.charAt(0).toUpperCase() + s.slice(1); };
+const shortFR = (iso) => { if (!iso) return "?"; const d = new Date(iso + "T12:00"); return d.toLocaleDateString("fr-FR", { weekday: "short" }).replace(".", "").replace(/^./, (c) => c.toUpperCase()) + " " + d.getDate(); };
+const dir = (o, d, m) => "https://www.google.com/maps/dir/?api=1&origin=" + encodeURIComponent(o) + "&destination=" + encodeURIComponent(d) + "&travelmode=" + (m || "driving");
+const mapq = (q) => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q);
+const CATS = ["Repas", "Transport", "Visites", "Courses", "Souvenirs", "Autre"];
+const MODES = [["driving", "En voiture (Uber, Bolt)"], ["walking", "À pied"], ["transit", "Transports en commun"]];
+const ARTS = [["plane", "Avion"], ["parl", "Parlement"], ["green", "Serre"], ["church", "Église en bois"], ["none", "Aucun dessin"]];
+
+function toast(msg) {
+  const t = document.createElement("div");
+  t.className = "toast"; t.textContent = msg; document.body.append(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
+/* ---------- État ---------- */
+const S = { reglages: [], jours: [], etapes: [], infos: [], valise: [], depenses: [] };
+const loaded = new Set();
+let store = null;
+let code = "";
+let view = localStorage.getItem("bucarest-vue") || "programme";
+let edit = localStorage.getItem("bucarest-edit") === "1";
+let lastError = "";
+let scrolledToday = false;
+const R = () => (S.reglages.find((r) => r.id === "general") || {});
+
+/* ---------- Démarrage ---------- */
+function readCode() {
+  const m = location.hash.match(/f=([A-Za-z0-9-]{8,64})/);
+  if (m) { localStorage.setItem("bucarest-famille", m[1]); return m[1]; }
+  return localStorage.getItem("bucarest-famille") || "";
+}
+
+async function start() {
+  code = readCode();
+  if (!code) return welcome();
+  try {
+    store = await openStore(FIREBASE, code);
+  } catch (e) {
+    console.error(e);
+    document.body.innerHTML = `<main class="welcome"><div class="box"><h1>Bucarest en famille</h1>
+      <p>L'appli n'a pas pu démarrer. Ouvrez-la une première fois avec du réseau, puis réessayez.</p>
+      <button class="btn primary" type="button" onclick="location.reload()">Réessayer</button></div></main>`;
+    return;
+  }
+  store.onError = (e) => { console.error(e); lastError = (e && e.code === "permission-denied") ? "Accès refusé : vérifiez le lien famille." : "Problème de synchronisation : " + (e && e.message || e); render(); };
+  for (const c of COLLS) store.sub(c, (arr) => { S[c] = arr; loaded.add(c); if (lastError) lastError = ""; scheduleRender(); });
+  trySeed();
+  render();
+}
+
+// Remplit une famille vide avec le carnet de départ. seed.js n'existe que sur l'ordinateur (jamais en ligne).
+async function trySeed() {
+  let seed;
+  try { seed = (await import("./seed.js")).default; } catch { return; }
+  try {
+    if (await store.isEmptyOnServer()) { await store.seed(seed); toast("Carnet de départ installé"); }
+  } catch (e) { console.warn("Remplissage impossible pour l'instant", e); }
+}
+
+function welcome() {
+  document.body.innerHTML = `<main class="welcome"><div class="box">
+    <h1>Bucarest en famille</h1>
+    <p>Pour ouvrir le carnet, collez ici le lien ou le code famille qu'on vous a envoyé.</p>
+    <input id="w-code" placeholder="Lien ou code famille" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button class="btn primary" id="w-go" type="button">Ouvrir le carnet</button>
+    <button class="btn" id="w-new" type="button" hidden>Créer un nouveau carnet</button>
+  </div></main>`;
+  $("#w-go").onclick = () => {
+    const v = $("#w-code").value.trim();
+    const m = v.match(/f=([A-Za-z0-9-]{8,64})/) || v.match(/^([A-Za-z0-9-]{8,64})$/);
+    if (!m) return toast("Code introuvable : collez tout le lien");
+    localStorage.setItem("bucarest-famille", m[1]);
+    location.replace(location.pathname + "#f=" + m[1]); location.reload();
+  };
+  import("./seed.js").then(() => {
+    const b = $("#w-new"); b.hidden = false;
+    b.onclick = () => { const c = newCode(); localStorage.setItem("bucarest-famille", c); location.replace(location.pathname + "#f=" + c); location.reload(); };
+  }).catch(() => {});
+}
+
+function newCode() {
+  const a = "abcdefghjkmnpqrstuvwxyz23456789";
+  const r = crypto.getRandomValues(new Uint8Array(16));
+  const s = Array.from(r, (x) => a[x % a.length]).join("");
+  return s.match(/.{4}/g).join("-");
+}
+
+/* ---------- Rendu ---------- */
+let pending = false;
+function scheduleRender() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; render(); });
+}
+
+// Ne pas effacer ce que quelqu'un est en train de taper quand une modification arrive d'un autre téléphone.
+function typing() {
+  const a = document.activeElement;
+  return a && $("#app") && $("#app").contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== "checkbox";
+}
+let deferred = false;
+document.addEventListener("focusout", () => { if (deferred) setTimeout(() => { if (!typing()) { deferred = false; render(); } }, 0); });
+
+// Garde ce qui est en cours de saisie dans les formulaires de la page quand elle se redessine.
+function saveForms() {
+  const out = {};
+  document.querySelectorAll("#app form[data-form]").forEach((f) => {
+    const v = {};
+    for (const el of f.elements) if (el.name && el.type !== "submit") v[el.name] = el.type === "checkbox" ? el.checked : el.value;
+    out[f.dataset.form] = v;
+  });
+  return out;
+}
+function restoreForms(saved) {
+  for (const [k, v] of Object.entries(saved)) {
+    const f = document.querySelector(`#app form[data-form="${k}"]`);
+    if (!f || k === "reglages") continue; // les réglages se réaffichent avec les valeurs enregistrées
+    for (const [n, val] of Object.entries(v)) { const el = f.elements[n]; if (el && el.type !== "checkbox" && val !== "") el.value = val; }
+    if (v.devise) { f.querySelectorAll("[data-devise]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.devise === v.devise)); conv(f); }
+  }
+}
+
+function render() {
+  if (!store) return; // écran d'accueil ou erreur de démarrage : rien à redessiner
+  if (typing()) { deferred = true; return; }
+  const saved = saveForms();
+  let app = $("#app");
+  if (!app) { document.body.innerHTML = '<div id="banner"></div><div id="app"></div>'; app = $("#app"); }
+  const ready = COLLS.every((c) => loaded.has(c));
+  const banner = lastError ? `<div class="banner err">${esc(lastError)}</div>` : (!navigator.onLine ? `<div class="banner">Hors ligne : tout marche, vos changements partiront dès que le réseau revient.</div>` : "");
+  $("#banner").innerHTML = banner;
+  const V = { programme: vProgramme, valise: vValise, depenses: vDepenses, infos: vInfos, reglages: vReglages }[view] || vProgramme;
+  app.innerHTML = (ready ? V() : `<section class="band"><div class="wrap"><p class="empty">Chargement du carnet…</p></div></section>`) + nav();
+  restoreForms(saved);
+  if (view === "programme" && ready && !scrolledToday) {
+    scrolledToday = true;
+    const t = S.jours.find((j) => j.date === todayISO());
+    if (t) setTimeout(() => document.getElementById("j-" + t.id)?.scrollIntoView(), 50);
+  }
+}
+
+function nav() {
+  const b = (id, i, l) => `<button type="button" data-view="${id}" ${view === id ? 'aria-current="page"' : ""}><span class="i" aria-hidden="true">${i}</span>${l}</button>`;
+  const canEdit = view !== "reglages" && view !== "depenses";
+  return `<nav class="bottom" aria-label="Menu">${b("programme", "🗺️", "Programme")}${b("valise", "🧳", "Valise")}${b("depenses", "💶", "Dépenses")}${b("infos", "💡", "Infos")}${b("reglages", "⚙️", "Réglages")}</nav>` +
+    (canEdit ? `<button type="button" class="btn fab" data-act="toggle-edit" aria-pressed="${edit}">${edit ? "✓ Terminer" : "✏️ Modifier"}</button>` : "");
+}
+
+/* ---------- Programme ---------- */
+function etapesDu(jid) { return S.etapes.filter((e) => e.jour === jid).sort(byOrdre); }
+function joursTries() { return [...S.jours].sort((a, b) => (a.date || "").localeCompare(b.date || "") || byOrdre(a, b)); }
+function sumCost(list, type) { return list.filter((e) => e.type === type && !e.option && typeof e.cout === "number").reduce((s, e) => s + e.cout, 0); }
+
+function vProgramme() {
+  const r = R();
+  const jours = joursTries();
+  const trajets = sumCost(S.etapes, "move"), entrees = sumCost(S.etapes, "stop");
+  const first = jours[0]?.date, last = jours[jours.length - 1]?.date;
+  const keys = [
+    [`${jours.length} jour${jours.length > 1 ? "s" : ""}`, first ? `${dateFR(first).toLowerCase()} → ${dateFR(last).toLowerCase()}` : "à remplir"],
+    [`≈ ${eur(trajets)}`, "trajets prévus, pour 4"],
+    [eur(entrees), "entrées prévues"],
+  ];
+  if (r.dejaPaye) keys.push([eur(r.dejaPaye), r.dejaPayeNote || "déjà payé"]);
+  const today = todayISO();
+  return `<header class="band hero"><div class="wrap">
+      <h1>${esc(r.titre || "Bucarest en famille")}</h1>
+      ${r.intro ? `<p>${rich(r.intro)}</p>` : ""}
+      <ul class="keys">${keys.map(([b, s]) => `<li><b>${esc(b)}</b><span>${esc(s)}</span></li>`).join("")}</ul>
+      ${edit ? `<button class="btn" type="button" data-act="edit-hero">✏️ Titre, texte, déjà payé</button>` : ""}
+    </div>${SKY}</header>
+    <nav class="tabs" aria-label="Jours"><div class="wrap">${jours.map((j) => `<a href="#j-${esc(j.id)}" class="${j.date === today ? "today" : ""}">${esc(shortFR(j.date))}</a>`).join("")}</div></nav>
+    <main>${jours.map(vJour).join("") || `<section class="band"><div class="wrap"><p class="empty">Aucun jour pour l'instant.</p></div></section>`}
+    ${edit ? `<section class="band"><div class="wrap"><button class="btn primary" type="button" data-act="add-day">+ Ajouter un jour</button></div></section>` : ""}</main>`;
+}
+
+function vJour(j) {
+  const list = etapesDu(j.id);
+  const t = sumCost(list, "move"), e = sumCost(list, "stop");
+  const isToday = j.date === todayISO();
+  return `<section class="band day" id="j-${esc(j.id)}"><div class="wrap dgrid"><div class="dhead">
+      ${ART[j.art] || ""}
+      <div><p class="date">${esc(dateFR(j.date))}${isToday ? '<span class="today-tag">aujourd\'hui</span>' : ""}</p><h2>${esc(j.titre)}</h2>${j.resume ? `<p class="sum">${rich(j.resume)}</p>` : ""}</div>
+      <ul class="stats"><li><span>Trajets</span><b>${eur(t)}</b></li><li><span>Entrées</span><b>${eur(e)}</b></li></ul>
+      ${edit ? `<div class="edit-row"><button class="btn small" type="button" data-act="edit-day" data-id="${esc(j.id)}">✏️ Modifier le jour</button></div>` : ""}
+    </div>
+    <div><ol class="tl">${list.map((x, i) => vEtape(x, i, list.length)).join("") || `<li class="empty">Rien de prévu ce jour-là.</li>`}</ol>
+    ${edit ? `<div class="add-row"><button class="btn small primary" type="button" data-act="add-stop" data-jour="${esc(j.id)}">+ Étape</button><button class="btn small" type="button" data-act="add-move" data-jour="${esc(j.id)}">+ Trajet</button></div>` : ""}</div>
+  </div></section>`;
+}
+
+function editRow(x, i, n) {
+  return `<div class="edit-row"><button class="btn small" type="button" data-act="edit-etape" data-id="${esc(x.id)}">✏️ Modifier</button>
+    <button class="btn small" type="button" data-act="up" data-id="${esc(x.id)}" ${i === 0 ? "disabled" : ""} aria-label="Monter">↑</button>
+    <button class="btn small" type="button" data-act="down" data-id="${esc(x.id)}" ${i === n - 1 ? "disabled" : ""} aria-label="Descendre">↓</button></div>`;
+}
+
+function vEtape(x, i, n) {
+  if (x.type === "move") {
+    return `<li class="move"><span class="t">${esc(x.heure)}</span><div class="m"><b>${esc(x.transport)}</b><span>${esc(x.duree)}</span>${typeof x.cout === "number" ? `<span class="chip cost">≈ ${eur(x.cout)}</span>` : ""}${x.depart && x.arrivee ? `<a class="btn" href="${esc(dir(x.depart, x.arrivee, x.mode))}" target="_blank" rel="noopener">Itinéraire</a>` : ""}</div>${edit ? editRow(x, i, n) : ""}</li>`;
+  }
+  const cost = typeof x.cout === "number" ? `<span class="chip cost">${eur(x.cout)}${x.coutNote ? " " + esc(x.coutNote) : ""}</span>` : "";
+  return `<li class="stop${x.fait ? " done" : ""}"><span class="t">${esc(x.heure)}</span><div>
+    <h3>${esc(x.nom)}${x.option ? '<span class="opt">option</span>' : ""}</h3>
+    ${x.desc ? `<p>${rich(x.desc)}</p>` : ""}${x.astuce ? `<p class="tip">${rich(x.astuce)}</p>` : ""}
+    <div class="row">${cost}${x.lieu ? `<a class="btn" href="${esc(mapq(x.lieu))}" target="_blank" rel="noopener">Voir sur la carte</a>` : ""}
+      <button class="btn" type="button" data-act="fait" data-id="${esc(x.id)}" aria-pressed="${!!x.fait}">${x.fait ? "Fait ✓" : "Marquer comme fait"}</button></div>
+    ${edit ? editRow(x, i, n) : ""}</div></li>`;
+}
+
+/* ---------- Valise ---------- */
+function vValise() {
+  const items = [...S.valise].sort(byOrdre);
+  const groupes = [...new Set(items.map((v) => v.groupe || "Divers"))];
+  const ok = items.filter((v) => v.fait).length;
+  const pct = items.length ? Math.round((ok / items.length) * 100) : 0;
+  return `<section class="band sec"><div class="wrap">
+    <h2>Valise et choses à faire</h2>
+    <p class="lead">${ok} sur ${items.length} prêts. Chacun coche ce qu'il a fait : tout le monde le voit.</p>
+    <div class="progress"><i style="width:${pct}%"></i></div>
+    ${groupes.map((g) => `<h3 class="g">${esc(g)}</h3><ul class="check">${items.filter((v) => (v.groupe || "Divers") === g).map((v) => `
+      <li class="${v.fait ? "done" : ""}"><input type="checkbox" data-act="valise-fait" data-id="${esc(v.id)}" ${v.fait ? "checked" : ""} aria-label="${esc(v.texte)}">
+      <span class="txt">${rich(v.texte)}</span>${v.qui ? `<span class="qui">${esc(v.qui)}</span>` : ""}
+      ${edit ? `<button class="btn small" type="button" data-act="edit-valise" data-id="${esc(v.id)}" aria-label="Modifier">✏️</button>` : ""}</li>`).join("")}</ul>`).join("")}
+    <h3 class="g">Ajouter</h3>
+    <form class="inline" data-form="add-valise">
+      <label class="f"><span>Quoi ?</span><input name="texte" required placeholder="Ex. : brosse à dents"></label>
+      <div class="f2"><label class="f"><span>Rubrique</span><input name="groupe" list="dl-groupes" placeholder="Ex. : Vêtements"></label>
+      <label class="f"><span>Pour qui ? (facultatif)</span><input name="qui" placeholder="Ex. : la petite"></label></div>
+      <datalist id="dl-groupes">${groupes.map((g) => `<option value="${esc(g)}">`).join("")}</datalist>
+      <button class="btn primary" type="submit">Ajouter</button>
+    </form>
+    ${ok ? `<p style="margin-top:18px"><button class="btn" type="button" data-act="valise-reset">Tout décocher (pour refaire la valise du retour)</button></p>` : ""}
+  </div></section>`;
+}
+
+/* ---------- Dépenses ---------- */
+function depEur(d) { return typeof d.eur === "number" ? d.eur : (d.devise === "RON" ? (d.montant || 0) / (R().taux || 5) : (d.montant || 0)); }
+
+function vDepenses() {
+  const r = R();
+  if (r.cacherDepenses) {
+    return `<section class="band sec"><div class="wrap"><h2>Dépenses</h2>
+      <div class="card"><h3>Dépenses cachées</h3><p>Elles sont toujours enregistrées. On peut les réafficher ici ou dans les réglages.</p>
+      <p style="margin-top:12px"><button class="btn primary" type="button" data-act="toggle-hide" data-k="cacherDepenses">Afficher les dépenses</button></p></div></div></section>`;
+  }
+  const jours = joursTries();
+  const deps = [...S.depenses].sort((a, b) => (b.cree || 0) - (a.cree || 0));
+  const total = deps.reduce((s, d) => s + depEur(d), 0);
+  const budget = r.budget || 0;
+  const defJour = (jours.find((j) => j.date === todayISO()) || {}).id || "";
+  const byCat = CATS.map((c) => [c, deps.filter((d) => (d.categorie || "Autre") === c).reduce((s, d) => s + depEur(d), 0)]).filter(([, v]) => v > 0);
+  const groups = [...jours.map((j) => [j.id, dateFR(j.date)]), ["", "Hors programme"]];
+  const trajets = sumCost(S.etapes, "move"), entrees = sumCost(S.etapes, "stop");
+  const budgetCard = r.cacherBudget ? "" : `<div class="card"><h3>Budget sur place</h3>${budget > 0 ? `
+      <p><b>${eur(total)}</b> dépensés sur ${eur(budget)}. ${total <= budget ? `Il reste <b>${eur(budget - total)}</b>.` : `Dépassement de <b>${eur(total - budget)}</b>.`}</p>
+      <div class="progress${total > budget ? " over" : ""}"><i style="width:${Math.min(100, Math.round((total / budget) * 100))}%"></i></div>`
+      : `<p>${eur(total)} dépensés. Pas de budget fixé : on le règle dans les réglages.</p>`}
+      <p class="hint" style="margin-top:8px">Prévu par le programme : ≈ ${eur(trajets)} de trajets et ${eur(entrees)} d'entrées.</p></div>`;
+  return `<section class="band sec"><div class="wrap">
+    <h2>Dépenses</h2>
+    <div class="cards" style="margin-bottom:18px">${budgetCard}
+      <div class="card"><h3>Total : ${eur(total)}</h3>${byCat.length ? `<table>${byCat.map(([c, v]) => `<tr><td>${c}</td><td class="n">${eur(v)}</td></tr>`).join("")}</table>` : `<p>Aucune dépense pour l'instant.</p>`}</div>
+    </div>
+    <form class="inline" data-form="add-dep">
+      <label class="f"><span>Quoi ?</span><input name="libelle" required placeholder="Ex. : déjeuner chez Manuc"></label>
+      <div class="f2"><label class="f"><span>Montant</span><input name="montant" required inputmode="decimal" placeholder="0"></label>
+      <div class="f"><span>Monnaie</span><div class="seg" role="group"><button type="button" data-devise="RON" aria-pressed="true">lei</button><button type="button" data-devise="EUR" aria-pressed="false">€</button></div><input type="hidden" name="devise" value="RON"></div></div>
+      <p class="hint" data-conv></p>
+      <div class="f2"><label class="f"><span>Catégorie</span><select name="categorie">${CATS.map((c) => `<option>${c}</option>`).join("")}</select></label>
+      <label class="f"><span>Jour</span><select name="jour">${groups.map(([id, l]) => `<option value="${esc(id)}" ${id === defJour ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label></div>
+      <button class="btn primary" type="submit">Ajouter la dépense</button>
+    </form>
+    ${groups.map(([id, l]) => { const ds = deps.filter((d) => (d.jour || "") === id && (id === "" || jours.some((j) => j.id === id))); const orphan = id === "" ? deps.filter((d) => d.jour && !jours.some((j) => j.id === d.jour)) : []; const all = [...ds, ...orphan]; return all.length ? `<h3 class="g">${esc(l)} · ${eur(all.reduce((s, d) => s + depEur(d), 0))}</h3><table>${all.map((d) => `<tr class="click" data-act="edit-dep" data-id="${esc(d.id)}"><td>${esc(d.libelle)}<span class="sub">${esc(d.categorie || "Autre")}</span></td><td class="n">${eur(depEur(d))}${d.devise === "RON" ? `<span class="sub">${lei(d.montant)}</span>` : ""}</td></tr>`).join("")}</table>` : ""; }).join("")}
+    <p class="hint" style="margin-top:16px">Taux utilisé : 1 € = ${String(r.taux || 5).replace(".", ",")} lei (modifiable dans les réglages). Touchez une dépense pour la modifier.</p>
+  </div></section>`;
+}
+
+/* ---------- Infos ---------- */
+function vInfos() {
+  const list = [...S.infos].sort(byOrdre);
+  const block = (type, titre) => `<h2 style="margin-top:8px">${titre}</h2><div class="cards" style="margin-bottom:28px">${list.filter((c) => c.type === type).map((c) => `<div class="card"><h3>${esc(c.titre)}</h3><p>${rich(c.texte)}</p>${edit ? `<div class="edit-row"><button class="btn small" type="button" data-act="edit-info" data-id="${esc(c.id)}">✏️ Modifier</button></div>` : ""}</div>`).join("")}</div>
+    ${edit ? `<p style="margin:-12px 0 28px"><button class="btn small primary" type="button" data-act="add-info" data-type="${type}">+ Ajouter</button></p>` : ""}`;
+  return `<section class="band sec"><div class="wrap">${block("info", "À savoir avant de partir")}${block("astuce", "Astuces")}</div></section>`;
+}
+
+/* ---------- Réglages ---------- */
+function vReglages() {
+  const r = R();
+  const link = location.origin + location.pathname + "#f=" + code;
+  const online = store.mode === "cloud";
+  return `<section class="band sec"><div class="wrap" style="max-width:720px">
+    <h2>Réglages</h2>
+    <form class="inline" data-form="reglages">
+      <div class="f2"><label class="f"><span>Taux : 1 € = … lei</span><input name="taux" inputmode="decimal" value="${esc(String(r.taux ?? "").replace(".", ","))}"></label>
+      <label class="f"><span>Budget sur place (€)</span><input name="budget" inputmode="decimal" value="${esc(r.budget ? String(r.budget).replace(".", ",") : "")}" placeholder="Aucun"></label></div>
+      <button class="btn primary" type="submit">Enregistrer</button>
+    </form>
+    <h3 class="g">Cacher</h3>
+    <label class="check-line"><input type="checkbox" data-act="toggle-hide" data-k="cacherDepenses" ${r.cacherDepenses ? "checked" : ""}> Cacher les dépenses</label>
+    <label class="check-line"><input type="checkbox" data-act="toggle-hide" data-k="cacherBudget" ${r.cacherBudget ? "checked" : ""}> Cacher le budget</label>
+    <h3 class="g">Le lien de la famille</h3>
+    <p class="hint">Toute personne qui a ce lien peut voir et modifier le carnet. Ne l'envoyez qu'à vous quatre.</p>
+    <div class="row"><button class="btn primary" type="button" data-act="share">Envoyer le lien</button><button class="btn" type="button" data-act="copy">Copier le lien</button></div>
+    <p class="hint" style="margin-top:8px;word-break:break-all">Code famille : <b>${esc(code)}</b></p>
+    <h3 class="g">Installer l'appli sur le téléphone</h3>
+    <div class="cards">
+      <div class="card"><h3>iPhone</h3><p>Ouvrez le lien dans <b>Safari</b>, touchez le bouton Partager (carré avec une flèche), puis <b>« Sur l'écran d'accueil »</b>. Si l'appli demande le code famille au premier lancement, collez le lien.</p></div>
+      <div class="card"><h3>Android</h3><p>Ouvrez le lien dans <b>Chrome</b>, touchez les trois points en haut à droite, puis <b>« Installer l'application »</b> ou <b>« Ajouter à l'écran d'accueil »</b>.</p></div>
+    </div>
+    <p class="hint" style="margin-top:14px">Ouvrez l'appli une fois avec du réseau avant de partir : ensuite elle marche aussi sans réseau.</p>
+    <h3 class="g">État</h3>
+    <p class="hint">${online ? "Carnet partagé entre vos téléphones." : "Mode essai : le carnet reste sur cet appareil (pas de projet Firebase configuré)."} ${navigator.onLine ? "Connecté." : "Hors ligne pour l'instant."}</p>
+  </div></section>`;
+}
+
+/* ---------- Fenêtres de modification ---------- */
+const dlg = document.createElement("dialog");
+document.addEventListener("DOMContentLoaded", () => document.body.append(dlg));
+
+const fld = (label, name, value = "", type = "text", extra = "") =>
+  type === "textarea" ? `<label class="f"><span>${label}</span><textarea name="${name}" ${extra}>${esc(value)}</textarea></label>`
+  : `<label class="f"><span>${label}</span><input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
+const sel = (label, name, opts, value) => `<label class="f"><span>${label}</span><select name="${name}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(value ?? "") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
+const money = (v) => (typeof v === "number" ? String(v).replace(".", ",") : "");
+
+function openDialog(title, body, onSave, onDelete) {
+  if (!dlg.isConnected) document.body.append(dlg);
+  dlg.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${body}
+    <div class="actions">${onDelete ? `<button class="btn danger left" type="button" data-d="del">Supprimer</button>` : ""}
+    <button class="btn" type="button" data-d="cancel">Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div></form>`;
+  const form = dlg.querySelector("form");
+  form.onsubmit = (e) => { e.preventDefault(); const fd = Object.fromEntries(new FormData(form)); form.querySelectorAll("input[type=checkbox]").forEach((c) => (fd[c.name] = c.checked)); if (onSave(fd) === false) return; dlg.close(); };
+  form.querySelector('[data-d="cancel"]').onclick = () => dlg.close();
+  if (onDelete) form.querySelector('[data-d="del"]').onclick = () => { if (confirm("Supprimer pour tout le monde ?")) { onDelete(); dlg.close(); } };
+  dlg.showModal();
+}
+
+const joursOpts = () => joursTries().map((j) => [j.id, dateFR(j.date) + " — " + j.titre]);
+const nextOrdre = (jid) => Math.max(-10, ...etapesDu(jid).map((e) => e.ordre ?? 0)) + 10;
+
+function editEtape(x, jourId, type) {
+  const isNew = !x;
+  x = x || { type, jour: jourId, ordre: nextOrdre(jourId), fait: false };
+  // Nouvelle étape : on écrit tout. Étape existante : seulement les champs du formulaire,
+  // pour ne pas écraser « Fait » ou l'ordre changés entre-temps sur un autre téléphone.
+  const save = (fd, fields) => {
+    if (fd.cout.trim() && num(fd.cout) === null) { toast("Prix illisible : écrivez par exemple 12,50"); return false; }
+    const data = { ...fields, jour: fd.jour, heure: fd.heure.trim(), cout: num(fd.cout) };
+    if (fd.jour !== x.jour) data.ordre = nextOrdre(fd.jour);
+    if (isNew) { const { id, ...base } = x; store.put("etapes", uid(), { ...base, ...data }); }
+    else store.patch("etapes", x.id, data);
+  };
+  if (x.type === "move") {
+    openDialog(isNew ? "Nouveau trajet" : "Modifier le trajet",
+      sel("Jour", "jour", joursOpts(), x.jour) +
+      `<div class="f2">${fld("Heure", "heure", x.heure, "text", 'placeholder="Ex. : 9h00"')}${fld("Coût estimé (€)", "cout", money(x.cout), "text", 'inputmode="decimal"')}</div>` +
+      fld("Moyen", "transport", x.transport || "Uber ou Bolt", "text", 'list="dl-tr"') + `<datalist id="dl-tr"><option value="Uber ou Bolt"><option value="À pied"><option value="Métro"><option value="Bus"><option value="Train"></datalist>` +
+      fld("Durée", "duree", x.duree, "text", 'placeholder="Ex. : environ 15 min"') +
+      fld("Départ (adresse ou lieu)", "depart", x.depart) + fld("Arrivée (adresse ou lieu)", "arrivee", x.arrivee) +
+      sel("Itinéraire Google Maps", "mode", MODES, x.mode || "driving"),
+      (fd) => save(fd, { transport: fd.transport.trim(), duree: fd.duree.trim(), depart: fd.depart.trim(), arrivee: fd.arrivee.trim(), mode: fd.mode, coutNote: "" }),
+      isNew ? null : () => store.del("etapes", x.id));
+  } else {
+    openDialog(isNew ? "Nouvelle étape" : "Modifier l'étape",
+      sel("Jour", "jour", joursOpts(), x.jour) +
+      `<div class="f2">${fld("Heure", "heure", x.heure, "text", 'placeholder="Ex. : 14h30"')}${fld("Nom", "nom", x.nom, "text", "required")}</div>` +
+      fld("Description", "desc", x.desc, "textarea") +
+      fld("Astuce (mettre **entre deux étoiles** pour du gras)", "astuce", x.astuce, "textarea") +
+      `<div class="f2">${fld("Entrée pour la famille (€)", "cout", money(x.cout), "text", 'inputmode="decimal" placeholder="Vide si gratuit"')}${fld("Note du prix", "coutNote", x.coutNote, "text", 'placeholder="Ex. : pour 4"')}</div>` +
+      fld("Lieu pour le bouton carte (adresse ou nom)", "lieu", x.lieu) +
+      `<label class="check-line"><input type="checkbox" name="option" ${x.option ? "checked" : ""}> En option (pas compté dans le budget prévu)</label>`,
+      (fd) => save(fd, { nom: fd.nom.trim(), desc: fd.desc.trim(), astuce: fd.astuce.trim(), coutNote: fd.coutNote.trim(), lieu: fd.lieu.trim(), option: !!fd.option }),
+      isNew ? null : () => store.del("etapes", x.id));
+  }
+}
+
+function editJour(j) {
+  const isNew = !j;
+  if (isNew) {
+    const last = joursTries().pop();
+    const d = last && last.date ? new Date(last.date + "T12:00") : new Date();
+    if (last && last.date) d.setDate(d.getDate() + 1);
+    j = { date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, titre: "", resume: "", art: "none", ordre: (last?.ordre ?? 0) + 10 };
+  }
+  openDialog(isNew ? "Nouveau jour" : "Modifier le jour",
+    fld("Date", "date", j.date, "date", "required") + fld("Titre", "titre", j.titre, "text", "required") + fld("Résumé", "resume", j.resume, "textarea") + sel("Dessin", "art", ARTS, j.art),
+    (fd) => store.put("jours", j.id || uid(), { date: fd.date, titre: fd.titre.trim(), resume: fd.resume.trim(), art: fd.art, ordre: j.ordre ?? 0 }),
+    isNew ? null : () => { etapesDu(j.id).forEach((e) => store.del("etapes", e.id)); store.del("jours", j.id); });
+}
+
+function editHero() {
+  const r = R();
+  openDialog("Titre et en-tête",
+    fld("Titre", "titre", r.titre) + fld("Texte d'introduction", "intro", r.intro, "textarea") +
+    `<div class="f2">${fld("Déjà payé (€)", "dejaPaye", money(r.dejaPaye), "text", 'inputmode="decimal"')}${fld("Libellé", "dejaPayeNote", r.dejaPayeNote)}</div>`,
+    (fd) => store.patch("reglages", "general", { titre: fd.titre.trim(), intro: fd.intro.trim(), dejaPaye: num(fd.dejaPaye) || 0, dejaPayeNote: fd.dejaPayeNote.trim() }));
+}
+
+function editInfo(c, type) {
+  const isNew = !c;
+  c = c || { type, ordre: Math.max(-10, ...S.infos.map((i) => i.ordre ?? 0)) + 10 };
+  openDialog(isNew ? "Nouvelle fiche" : "Modifier la fiche",
+    sel("Rubrique", "type", [["info", "À savoir avant de partir"], ["astuce", "Astuces"]], c.type) + fld("Titre", "titre", c.titre, "text", "required") + fld("Texte (**gras** possible)", "texte", c.texte, "textarea"),
+    (fd) => store.put("infos", c.id || uid(), { type: fd.type, titre: fd.titre.trim(), texte: fd.texte.trim(), ordre: c.ordre ?? 0 }),
+    isNew ? null : () => store.del("infos", c.id));
+}
+
+function editValise(v) {
+  openDialog("Modifier",
+    fld("Quoi ?", "texte", v.texte, "text", "required") + `<div class="f2">${fld("Rubrique", "groupe", v.groupe)}${fld("Pour qui ?", "qui", v.qui)}</div>`,
+    (fd) => store.patch("valise", v.id, { texte: fd.texte.trim(), groupe: fd.groupe.trim(), qui: fd.qui.trim() }),
+    () => store.del("valise", v.id));
+}
+
+function editDep(d) {
+  const taux = R().taux || 5;
+  openDialog("Modifier la dépense",
+    fld("Quoi ?", "libelle", d.libelle, "text", "required") +
+    `<div class="f2">${fld("Montant", "montant", money(d.montant), "text", 'inputmode="decimal" required')}${sel("Monnaie", "devise", [["RON", "lei"], ["EUR", "€"]], d.devise)}</div>` +
+    `<div class="f2">${sel("Catégorie", "categorie", CATS.map((c) => [c, c]), d.categorie)}${sel("Jour", "jour", [...joursOpts(), ["", "Hors programme"]], d.jour || "")}</div>`,
+    (fd) => { const m = num(fd.montant); if (m === null) { toast("Montant illisible : écrivez par exemple 12,50"); return false; } store.patch("depenses", d.id, { libelle: fd.libelle.trim(), montant: m, devise: fd.devise, eur: fd.devise === "RON" ? m / taux : m, categorie: fd.categorie, jour: fd.jour }); },
+    () => store.del("depenses", d.id));
+}
+
+/* ---------- Clics et formulaires ---------- */
+function swap(id, dirn) {
+  const x = S.etapes.find((e) => e.id === id); if (!x) return;
+  const list = etapesDu(x.jour); const i = list.findIndex((e) => e.id === id); const y = list[i + dirn]; if (!y) return;
+  // Renumérote la journée pour éviter les égalités, puis échange les deux.
+  list.forEach((e, k) => { const o = k * 10; if (e.ordre !== o) { e.ordre = o; store.patch("etapes", e.id, { ordre: o }); } });
+  const a = x.ordre, b = y.ordre; store.patch("etapes", x.id, { ordre: b }); store.patch("etapes", y.id, { ordre: a });
+}
+
+async function shareLink() {
+  const link = location.origin + location.pathname + "#f=" + code;
+  if (navigator.share) { try { await navigator.share({ title: "Bucarest en famille", text: "Notre carnet de voyage, à installer sur le téléphone :", url: link }); return; } catch (e) { if (e.name === "AbortError") return; } }
+  copyLink();
+}
+async function copyLink() {
+  const link = location.origin + location.pathname + "#f=" + code;
+  try { await navigator.clipboard.writeText(link); toast("Lien copié"); } catch { prompt("Copiez ce lien :", link); }
+}
+
+document.addEventListener("click", (e) => {
+  const v = e.target.closest("[data-view]");
+  if (v) { view = v.dataset.view; localStorage.setItem("bucarest-vue", view); render(); scrollTo(0, 0); return; }
+  const dv = e.target.closest("[data-devise]");
+  if (dv) { const f = dv.closest("form"); f.querySelectorAll("[data-devise]").forEach((b) => b.setAttribute("aria-pressed", b === dv)); f.devise.value = dv.dataset.devise; conv(f); return; }
+  const a = e.target.closest("[data-act]"); if (!a) return;
+  const id = a.dataset.id, act = a.dataset.act;
+  if (act === "toggle-edit") { edit = !edit; localStorage.setItem("bucarest-edit", edit ? "1" : "0"); render(); }
+  else if (act === "fait") { const x = S.etapes.find((s) => s.id === id); if (x) store.patch("etapes", id, { fait: !x.fait }); }
+  else if (act === "edit-etape") editEtape(S.etapes.find((s) => s.id === id));
+  else if (act === "add-stop") editEtape(null, a.dataset.jour, "stop");
+  else if (act === "add-move") editEtape(null, a.dataset.jour, "move");
+  else if (act === "up") swap(id, -1);
+  else if (act === "down") swap(id, 1);
+  else if (act === "edit-day") editJour(S.jours.find((j) => j.id === id));
+  else if (act === "add-day") editJour(null);
+  else if (act === "edit-hero") editHero();
+  else if (act === "edit-info") editInfo(S.infos.find((c) => c.id === id));
+  else if (act === "add-info") editInfo(null, a.dataset.type);
+  else if (act === "valise-fait") { const x = S.valise.find((s) => s.id === id); if (x) store.patch("valise", id, { fait: a.checked }); }
+  else if (act === "edit-valise") editValise(S.valise.find((s) => s.id === id));
+  else if (act === "valise-reset") { if (confirm("Décocher toute la valise pour tout le monde ?")) S.valise.filter((v) => v.fait).forEach((v) => store.patch("valise", v.id, { fait: false })); }
+  else if (act === "edit-dep") editDep(S.depenses.find((d) => d.id === id));
+  else if (act === "toggle-hide") { const k = a.dataset.k; store.patch("reglages", "general", { [k]: a.type === "checkbox" ? a.checked : !R()[k] }); }
+  else if (act === "share") shareLink();
+  else if (act === "copy") copyLink();
+});
+
+function conv(f) {
+  const p = f.querySelector("[data-conv]"); if (!p) return;
+  const m = num(f.montant.value), taux = R().taux || 5;
+  p.textContent = m === null ? "" : f.devise.value === "RON" ? `≈ ${eur(m / taux)}` : `≈ ${lei(m * taux)}`;
+}
+document.addEventListener("input", (e) => { const f = e.target.closest('form[data-form="add-dep"]'); if (f) conv(f); });
+
+document.addEventListener("submit", (e) => {
+  const f = e.target.closest("form[data-form]"); if (!f) return;
+  e.preventDefault();
+  const fd = Object.fromEntries(new FormData(f));
+  const kind = f.dataset.form;
+  if (kind === "add-valise") {
+    store.put("valise", uid(), { texte: fd.texte.trim(), groupe: fd.groupe.trim() || "Divers", qui: fd.qui.trim(), fait: false, ordre: Math.max(-10, ...S.valise.map((v) => v.ordre ?? 0)) + 10 });
+    f.reset(); toast("Ajouté");
+  } else if (kind === "add-dep") {
+    const m = num(fd.montant); if (m === null) return toast("Montant illisible");
+    const taux = R().taux || 5;
+    store.put("depenses", uid(), { libelle: fd.libelle.trim(), montant: m, devise: fd.devise, eur: fd.devise === "RON" ? m / taux : m, categorie: fd.categorie, jour: fd.jour, cree: Date.now() });
+    f.libelle.value = ""; f.montant.value = ""; conv(f); f.libelle.blur(); f.montant.blur(); toast("Dépense ajoutée");
+  } else if (kind === "reglages") {
+    const t = num(fd.taux); if (!t || t <= 0) return toast("Taux illisible");
+    store.patch("reglages", "general", { taux: t, budget: num(fd.budget) || 0 });
+    document.activeElement?.blur(); toast("Enregistré");
+  }
+  deferred = false; setTimeout(render, 0);
+});
+
+window.addEventListener("online", () => { lastError = ""; render(); });
+window.addEventListener("offline", render);
+window.addEventListener("hashchange", () => { const c = readCode(); if (c && c !== code) location.reload(); });
+
+/* ---------- Hors ligne : service worker ---------- */
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register("./sw.js").catch((e) => console.warn("SW", e));
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !reloaded && !dlg.open && !typing()) { reloaded = true; location.reload(); } });
+}
+
+/* ---------- Dessins (repris du carnet) ---------- */
+const SKY = `<svg class="sky" viewBox="0 0 1200 330" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Silhouette dessinée de Bucarest : Arc de Triomphe, Athénée roumain, Palais du Parlement et église en bois du Musée du Village">
+<defs><linearGradient id="g-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a2563"/><stop offset="1" stop-color="#3f62b8"/></linearGradient><linearGradient id="g-sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset="1" stop-color="#f7c51e"/></linearGradient>
+<pattern id="win" width="16" height="14" patternUnits="userSpaceOnUse"><rect x="4" y="3" width="6" height="8" rx="1" fill="#b9c4dd"/></pattern><pattern id="col" width="10" height="40" patternUnits="userSpaceOnUse"><rect x="3" width="4" height="40" fill="#fff" opacity=".55"/></pattern><pattern id="shingle" width="8" height="6" patternUnits="userSpaceOnUse"><path d="M0 6 Q4 0 8 6" fill="none" stroke="#3b2618" stroke-width="1"/></pattern>
+<symbol id="tree" viewBox="0 0 40 60"><rect x="18" y="38" width="4" height="22" fill="#25402a"/><circle cx="20" cy="26" r="18" fill="#2f6b3a"/><circle cx="14" cy="20" r="8" fill="#3d8a4b"/></symbol></defs>
+<rect width="1200" height="330" fill="url(#g-sky)"/><circle class="sun" cx="1110" cy="96" r="48" fill="url(#g-sun)"/><path d="M0 250 Q200 205 420 240 T820 230 T1200 225 V330 H0Z" fill="#2c4a96" opacity=".7"/>
+<g><rect x="80" y="200" width="110" height="100" fill="#efe6d8"/><rect x="160" y="200" width="30" height="100" fill="#cbbfab"/><rect x="74" y="186" width="122" height="16" fill="#e2d6c3"/><path d="M110 300 V250 Q135 222 160 250 V300Z" fill="#1d3170"/><rect x="80" y="200" width="110" height="3" fill="#fff" opacity=".7"/></g>
+<g><rect x="232" y="232" width="118" height="68" fill="#efe6d8"/><rect x="232" y="232" width="118" height="68" fill="url(#col)"/><path d="M226 232 L291 206 L356 232Z" fill="#e2d6c3"/><rect x="250" y="186" width="82" height="22" fill="#e9dfcf"/><path d="M244 188 Q291 112 338 188Z" fill="#6f8fbf"/><path d="M291 120 Q320 140 338 188 H300 Q300 150 291 120Z" fill="#4e6da3"/><rect x="287" y="100" width="8" height="20" fill="#e2d6c3"/></g>
+<g><rect x="420" y="214" width="400" height="86" fill="#efe6d8"/><rect x="420" y="214" width="400" height="86" fill="url(#win)"/><rect x="730" y="214" width="90" height="86" fill="#000" opacity=".12"/><rect x="460" y="182" width="320" height="34" fill="#e9dfcf"/><rect x="460" y="182" width="320" height="34" fill="url(#win)"/><rect x="510" y="158" width="220" height="26" fill="#efe6d8"/><rect x="580" y="120" width="80" height="40" fill="#e9dfcf"/><rect x="580" y="120" width="80" height="40" fill="url(#col)"/><rect x="596" y="102" width="48" height="20" fill="#efe6d8"/><rect x="580" y="120" width="80" height="3" fill="#fff"/><rect x="420" y="214" width="400" height="3" fill="#fff" opacity=".8"/><rect x="640" y="120" width="20" height="40" fill="#000" opacity=".12"/></g>
+<g><rect x="930" y="238" width="86" height="62" fill="#7a4a2b"/><rect x="990" y="238" width="26" height="62" fill="#5c361f"/><path d="M918 242 L973 196 L1028 242Z" fill="#4a2d1b"/><path d="M918 242 L973 196 L1028 242Z" fill="url(#shingle)" opacity=".6"/><rect x="963" y="168" width="20" height="30" fill="#6b3f24"/><path d="M958 170 L973 70 L988 170Z" fill="#4a2d1b"/><path d="M973 70 L988 170 H973Z" fill="#33200f"/><path d="M973 54 V72 M967 60 H979" stroke="#f7c51e" stroke-width="3"/><rect x="960" y="262" width="22" height="38" rx="10" fill="#2a1a0e"/></g>
+<use href="#tree" x="196" y="250" width="34" height="52"/><use href="#tree" x="360" y="246" width="44" height="58"/><use href="#tree" x="828" y="244" width="46" height="60"/><use href="#tree" x="878" y="256" width="34" height="48"/><use href="#tree" x="1030" y="246" width="44" height="58"/><use href="#tree" x="1090" y="254" width="36" height="50"/><use href="#tree" x="24" y="250" width="40" height="54"/>
+<rect y="298" width="1200" height="32" fill="#173d2a"/><path d="M0 312 H1200" stroke="#f7c51e" stroke-width="3" stroke-dasharray="14 10" opacity=".8"/></svg>`;
+
+const ART = {
+  plane: '<svg viewBox="0 0 300 200" role="img" aria-label="Avion au-dessus des collines"><rect width="300" height="200" fill="#0a2563"/><circle cx="230" cy="60" r="28" fill="#f7c51e"/><path d="M0 150 Q80 110 160 140 T300 130 V200 H0Z" fill="#2c4a96"/><path d="M0 170 Q100 140 200 165 T300 160 V200 H0Z" fill="#173d2a"/><g transform="translate(70 70) rotate(-12)"><rect x="0" y="18" width="120" height="16" rx="8" fill="#fff"/><path d="M40 24 L70 -14 L84 -14 L70 24Z" fill="#dbe5ff"/><path d="M48 30 L78 64 L90 64 L74 30Z" fill="#b9c4dd"/><path d="M4 22 L-6 2 L8 2 L18 20Z" fill="#d0172b"/><circle cx="104" cy="26" r="3" fill="#0a2563"/></g></svg>',
+  parl: '<svg viewBox="0 0 300 200" role="img" aria-label="Palais du Parlement"><rect width="300" height="200" fill="#3f62b8"/><circle cx="250" cy="44" r="20" fill="#f7c51e"/><rect x="20" y="110" width="260" height="70" fill="#efe6d8"/><rect x="20" y="110" width="260" height="70" fill="url(#win)"/><rect x="220" y="110" width="60" height="70" fill="#000" opacity=".12"/><rect x="50" y="86" width="200" height="26" fill="#e9dfcf"/><rect x="50" y="86" width="200" height="26" fill="url(#win)"/><rect x="90" y="68" width="120" height="20" fill="#efe6d8"/><rect x="125" y="40" width="50" height="30" fill="#e9dfcf"/><rect x="125" y="40" width="50" height="30" fill="url(#col)"/><rect x="135" y="26" width="30" height="16" fill="#efe6d8"/><rect y="180" width="300" height="20" fill="#173d2a"/></svg>',
+  green: '<svg viewBox="0 0 300 200" role="img" aria-label="Serre du Jardin botanique"><rect width="300" height="200" fill="#e6f1ff"/><rect y="160" width="300" height="40" fill="#2f6b3a"/><path d="M50 160 V100 Q150 20 250 100 V160Z" fill="#bfe3ee"/><path d="M150 40 Q210 52 250 100 V160 H150Z" fill="#9fcfe0"/><g stroke="#0d3a8c" stroke-width="3" fill="none"><path d="M50 160 V100 Q150 20 250 100 V160"/><path d="M100 160 V72 M150 160 V42 M200 160 V72"/><path d="M50 120 H250"/></g><circle cx="90" cy="148" r="14" fill="#3d8a4b"/><circle cx="208" cy="146" r="16" fill="#3d8a4b"/><path d="M150 160 V120 M150 130 L138 118 M150 138 L164 126" stroke="#2f6b3a" stroke-width="4"/><circle cx="138" cy="116" r="6" fill="#d0172b"/><circle cx="165" cy="124" r="6" fill="#f7c51e"/></svg>',
+  church: '<svg viewBox="0 0 300 200" role="img" aria-label="Église en bois du Musée du Village"><rect width="300" height="200" fill="#f7e6a6"/><circle cx="60" cy="50" r="22" fill="#f7c51e"/><rect y="168" width="300" height="32" fill="#2f6b3a"/><rect x="110" y="120" width="90" height="50" fill="#7a4a2b"/><rect x="175" y="120" width="25" height="50" fill="#5c361f"/><path d="M98 124 L155 82 L212 124Z" fill="#4a2d1b"/><path d="M98 124 L155 82 L212 124Z" fill="url(#shingle)" opacity=".6"/><rect x="146" y="60" width="18" height="24" fill="#6b3f24"/><path d="M141 62 L155 8 L169 62Z" fill="#4a2d1b"/><path d="M155 8 L169 62 H155Z" fill="#33200f"/><rect x="144" y="140" width="20" height="30" rx="9" fill="#2a1a0e"/><use href="#tree" x="222" y="110" width="44" height="62"/><use href="#tree" x="40" y="118" width="38" height="54"/></svg>',
+  none: "",
+};
+
+start();
