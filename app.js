@@ -348,7 +348,15 @@ function vInfos() {
   const list = [...S.infos].sort(byOrdre);
   const block = (type, titre) => `<h2 style="margin-top:8px">${titre}</h2><div class="cards" style="margin-bottom:28px">${list.filter((c) => c.type === type).map((c) => `<div class="card"><h3>${esc(c.titre)}</h3><p>${rich(c.texte)}</p>${edit ? `<div class="edit-row"><button class="btn small" type="button" data-act="edit-info" data-id="${esc(c.id)}">✏️ Modifier</button></div>` : ""}</div>`).join("")}</div>
     ${edit ? `<p style="margin:-12px 0 28px"><button class="btn small primary" type="button" data-act="add-info" data-type="${type}">+ Ajouter</button></p>` : ""}`;
-  return `<section class="band sec"><div class="wrap">${block("info", Vt("À savoir avant de partir", "Le grimoire : à savoir"))}${block("astuce", Vt("Astuces", "Les secrets du Comte"))}</div></section>`;
+  // Petit guide de roumain : une fiche par phrase (titre = en français, ro = en roumain, pr = prononciation).
+  const phrases = list.filter((c) => c.type === "roumain");
+  const guide = `<h2 style="margin-top:8px">${Vt("🗣️ Petit guide de survie en roumain", "🗣️ Parler comme le Comte")}</h2>
+    <p class="hint">Ce qui change de la lecture française : <b>ă</b> se dit « eu », <b>ș</b> « ch », <b>ț</b> « ts », <b>ce / ci</b> « tché / tchi », <b>che / chi</b> « ké / ki », et le <b>e</b> à la fin se prononce « é ».</p>
+    <p class="hint" style="margin-top:6px">🔊 pour écouter, 🐢 pour écouter lentement et répéter.</p>
+    <div class="card phrases">${phrases.map((c) => `<div class="phrase"><div class="mots"><span class="fr">${esc(c.titre)}</span><b class="ro" lang="ro">${esc(c.ro || "")}</b>${c.pr ? `<span class="pr">${esc(c.pr)}</span>` : ""}</div>
+      <div class="sons"><button class="btn small" type="button" data-act="parler" data-id="${esc(c.id)}" aria-label="Écouter">🔊</button><button class="btn small" type="button" data-act="parler" data-lent="1" data-id="${esc(c.id)}" aria-label="Écouter lentement">🐢</button>${edit ? `<button class="btn small" type="button" data-act="edit-info" data-id="${esc(c.id)}" aria-label="Modifier">✏️</button>` : ""}</div></div>`).join("") || `<p class="empty">Aucune phrase pour l'instant.</p>`}</div>
+    ${edit ? `<p style="margin:12px 0 28px"><button class="btn small primary" type="button" data-act="add-info" data-type="roumain">+ Ajouter une phrase</button></p>` : ""}`;
+  return `<section class="band sec"><div class="wrap">${block("info", Vt("À savoir avant de partir", "Le grimoire : à savoir"))}${block("astuce", Vt("Astuces", "Les secrets du Comte"))}${guide}</div></section>`;
 }
 
 /* ---------- Réglages ---------- */
@@ -498,9 +506,30 @@ function editHero() {
     (fd) => store.patch("reglages", "general", { titre: fd.titre.trim(), intro: fd.intro.trim(), envie1: fd.envie1.trim(), envie1Txt: fd.envie1Txt.trim(), envie2: fd.envie2.trim(), envie2Txt: fd.envie2Txt.trim() }));
 }
 
+// Lire une phrase en roumain avec la voix du téléphone (sans internet si une voix roumaine est installée).
+const voixRo = () => ("speechSynthesis" in window ? speechSynthesis.getVoices().find((v) => /^ro([-_]|$)/i.test(v.lang)) : null);
+if ("speechSynthesis" in window) { speechSynthesis.getVoices(); speechSynthesis.addEventListener?.("voiceschanged", () => speechSynthesis.getVoices()); }
+let avertiVoix = false;
+function parler(texte, lent) {
+  if (!("speechSynthesis" in window)) { toast("Ce téléphone ne sait pas lire à voix haute"); return; }
+  const v = voixRo(), u = new SpeechSynthesisUtterance(texte.replace(/…/g, ""));
+  u.lang = "ro-RO"; if (v) u.voice = v; u.rate = lent ? 0.65 : 0.9;
+  // Android et iPhone ignorent parfois une lecture lancée juste après cancel() : petite pause dans ce cas.
+  const lire = () => { try { speechSynthesis.resume(); } catch {} speechSynthesis.speak(u); };
+  if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(lire, 80); } else lire();
+  if (!v && !avertiVoix && speechSynthesis.getVoices().length) { avertiVoix = true; toast("Pas de voix roumaine sur ce téléphone : l'accent sera approximatif"); }
+}
+
 function editInfo(c, type) {
   const isNew = !c;
   c = c || { type, ordre: Math.max(-10, ...S.infos.map((i) => i.ordre ?? 0)) + 10 };
+  if (c.type === "roumain") {
+    openDialog(isNew ? "Nouvelle phrase" : "Modifier la phrase",
+      fld("En français", "titre", c.titre, "text", "required") + fld("En roumain", "ro", c.ro, "text", "required") + fld("Prononciation", "pr", c.pr),
+      (fd) => store.put("infos", c.id || uid(), { type: "roumain", titre: fd.titre.trim(), ro: fd.ro.trim(), pr: (fd.pr || "").trim(), ordre: c.ordre ?? 0 }),
+      isNew ? null : () => store.del("infos", c.id));
+    return;
+  }
   openDialog(isNew ? "Nouvelle fiche" : "Modifier la fiche",
     sel("Rubrique", "type", [["info", "À savoir avant de partir"], ["astuce", "Astuces"]], c.type) + fld("Titre", "titre", c.titre, "text", "required") + fld("Texte (**gras** possible)", "texte", c.texte, "textarea"),
     (fd) => store.put("infos", c.id || uid(), { type: fd.type, titre: fd.titre.trim(), texte: fd.texte.trim(), ordre: c.ordre ?? 0 }),
@@ -586,6 +615,7 @@ document.addEventListener("click", (e) => {
   else if (act === "add-day") editJour(null);
   else if (act === "edit-hero") editHero();
   else if (act === "edit-info") editInfo(S.infos.find((c) => c.id === id));
+  else if (act === "parler") { const c = S.infos.find((x) => x.id === id); if (c && c.ro) parler(c.ro, !!a.dataset.lent); }
   else if (act === "add-info") editInfo(null, a.dataset.type);
   else if (act === "valise-fait") { const x = S.valise.find((s) => s.id === id); if (x) { store.patch("valise", id, { fait: a.checked }); if (vamp && a.checked) toast(VALISE_VAMP[Math.floor(Math.random() * VALISE_VAMP.length)]); } }
   else if (act === "edit-valise") editValise(S.valise.find((s) => s.id === id));
