@@ -51,10 +51,8 @@ function toast(msg) {
 }
 
 /* ---------- État ---------- */
-const S = { reglages: [], jours: [], etapes: [], infos: [], valise: [], depenses: [], jeu: [], chasse: [], annonces: [] };
-// Heure de France (le téléphone est en France avant le voyage) : « passé » si la date et l'heure sont dépassées.
-const annoncePassee = (a) => { const d = new Date(`${a.date}T${a.heure || "10:00"}`); return !isNaN(d) && d < new Date(); };
-const annoncesTriees = () => [...S.annonces].sort((a, b) => `${a.date}T${a.heure}`.localeCompare(`${b.date}T${b.heure}`));
+const APP_VERSION = "v20"; // la même que VERSION dans sw.js : affichée dans les Réglages pour savoir si un téléphone est à jour
+const S = { reglages: [], jours: [], etapes: [], infos: [], valise: [], depenses: [], jeu: [], chasse: [] };
 const loaded = new Set();
 let store = null;
 let code = "";
@@ -386,14 +384,11 @@ function vReglages() {
       <p data-notif-etat>${notifEtat()}</p>
       <div class="row"><button class="btn primary" type="button" data-act="notif-on">Activer les notifications</button></div>
       <p class="hint" style="margin-top:8px">À faire sur chaque téléphone. Sur iPhone, ça ne marche que dans l'appli installée sur l'écran d'accueil (iOS 16.4 ou plus).</p></div>
-    <h3 class="g">Messages avant le voyage</h3>
-    <p class="hint">Envoyés en notification le jour dit (heure de France) à tous les téléphones qui ont activé les notifications. Touchez un message pour le modifier.</p>
-    <ul class="journal" style="margin-top:8px">${annoncesTriees().map((a) => `<li class="click" data-act="edit-annonce" data-id="${esc(a.id)}"><b>${esc(a.date ? new Date(a.date + "T12:00").toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }) : "?")} · ${esc((a.heure || "10:00").replace(":", "h"))}</b> ${esc(a.titre)}${annoncePassee(a) ? '<span class="sub">passé</span>' : ""}</li>`).join("") || `<li class="empty">Aucun message prévu.</li>`}</ul>
-    <p style="margin-top:8px"><button class="btn small primary" type="button" data-act="add-annonce">+ Ajouter un message</button></p>
     <h3 class="g">Le lien de la famille</h3>
     <p class="hint">Toute personne qui a ce lien peut voir et modifier le carnet. Ne l'envoyez qu'à vous quatre.</p>
     <div class="row"><button class="btn primary" type="button" data-act="share">Envoyer le lien</button><button class="btn" type="button" data-act="copy">Copier le lien</button></div>
     <p class="hint" style="margin-top:8px;word-break:break-all">Code famille : <b>${esc(code)}</b></p>
+    <p class="hint" style="margin-top:8px">Version de l'appli : <b>${APP_VERSION}</b></p>
     <h3 class="g">Installer l'appli sur le téléphone</h3>
     <div class="cards">
       <div class="card"><h3>iPhone</h3><p>Ouvrez le lien dans <b>Safari</b>, touchez le bouton Partager (carré avec une flèche), puis <b>« Sur l'écran d'accueil »</b>. Si l'appli demande le code famille au premier lancement, collez le lien.</p></div>
@@ -510,17 +505,31 @@ function editHero() {
 const voixRo = () => ("speechSynthesis" in window ? speechSynthesis.getVoices().find((v) => /^ro([-_]|$)/i.test(v.lang)) : null);
 if ("speechSynthesis" in window) { speechSynthesis.getVoices(); speechSynthesis.addEventListener?.("voiceschanged", () => speechSynthesis.getVoices()); }
 let avertiVoix = false;
+let lecture = 0; // numéro de la lecture en cours : toucher un autre bouton arrête la précédente
 function parler(texte, lent) {
   if (!("speechSynthesis" in window)) { toast("Ce téléphone ne sait pas lire à voix haute"); return; }
-  // Lent : mot par mot (un point entre chaque mot fait une vraie pause), car beaucoup de voix de téléphone ignorent le débit.
+  const v = voixRo(), n = ++lecture;
+  // Dit un bout de texte, puis lance « apres » quand c'est fini (ou au bout d'un temps estimé si le téléphone ne prévient pas).
+  const dire = (t, apres) => {
+    const u = new SpeechSynthesisUtterance(t);
+    u.lang = "ro-RO"; if (v) u.voice = v; u.rate = lent ? 0.75 : 0.9;
+    let fini = false;
+    const suite = () => { if (fini) return; fini = true; if (apres && n === lecture) apres(); };
+    u.onend = suite; u.onerror = suite;
+    if (apres) setTimeout(suite, 1500 + t.length * 200);
+    try { speechSynthesis.resume(); } catch {}
+    speechSynthesis.speak(u);
+  };
+  // Lent (🐢) : un mot à la fois, avec un vrai silence entre deux mots (beaucoup de voix ignorent le débit demandé).
   const mots = texte.split(/[\s/]+/).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean);
-  const v = voixRo(), u = new SpeechSynthesisUtterance(lent ? mots.join(". ") + "." : texte.replace(/…/g, ""));
-  u.lang = "ro-RO"; if (v) u.voice = v; u.rate = lent ? 0.7 : 0.9;
+  let i = 0;
+  const motSuivant = () => { if (n !== lecture || i >= mots.length) return; dire(mots[i++], () => setTimeout(motSuivant, 700)); };
+  const lancer = () => { if (n !== lecture) return; if (lent) motSuivant(); else dire(texte.replace(/…/g, ""), null); };
   // Android et iPhone ignorent parfois une lecture lancée juste après cancel() : petite pause dans ce cas.
-  const lire = () => { try { speechSynthesis.resume(); } catch {} speechSynthesis.speak(u); };
-  if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(lire, 80); } else lire();
+  if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(lancer, 120); } else lancer();
   if (!v && !avertiVoix && speechSynthesis.getVoices().length) { avertiVoix = true; toast("Pas de voix roumaine sur ce téléphone : l'accent sera approximatif"); }
 }
+
 
 function editInfo(c, type) {
   const isNew = !c;
@@ -543,19 +552,6 @@ function editValise(v) {
     fld("Quoi ?", "texte", v.texte, "text", "required") + `<div class="f2">${fld("Rubrique", "groupe", v.groupe)}${fld("Pour qui ?", "qui", v.qui)}</div>`,
     (fd) => store.patch("valise", v.id, { texte: fd.texte.trim(), groupe: fd.groupe.trim(), qui: fd.qui.trim() }),
     () => store.del("valise", v.id));
-}
-
-// Message envoyé en notification à une date donnée (alertes/envoyer.mjs, heure de France).
-function editAnnonce(a) {
-  const isNew = !a;
-  a = a || { date: todayISO(), heure: "18:00", titre: "", texte: "" };
-  openDialog(isNew ? "Nouveau message" : "Modifier le message",
-    `<div class="f2">${fld("Date", "date", a.date, "date", "required")}${fld("Heure (France)", "heure", a.heure || "10:00", "time", "required")}</div>` +
-    fld("Titre (court, il s'affiche en gros)", "titre", a.titre, "text", 'required maxlength="60"') + fld("Texte", "texte", a.texte, "textarea", 'maxlength="300"'),
-    (fd) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(fd.date) || !/^\d{2}:\d{2}/.test(fd.heure)) { toast("Date ou heure manquante"); return false; }
-      store.put("annonces", a.id || "a-" + uid(), { date: fd.date, heure: fd.heure.slice(0, 5), titre: fd.titre.trim(), texte: fd.texte.trim() });
-      if (annoncePassee({ date: fd.date, heure: fd.heure.slice(0, 5) })) toast("Heure déjà passée : il part dans l'heure s'il y a moins de 3 h de retard, sinon jamais"); },
-    isNew ? null : () => store.del("annonces", a.id));
 }
 
 function editDep(d) {
@@ -623,8 +619,6 @@ document.addEventListener("click", (e) => {
   else if (act === "edit-valise") editValise(S.valise.find((s) => s.id === id));
   else if (act === "valise-reset") { if (confirm("Décocher toute la valise pour tout le monde ?")) S.valise.filter((v) => v.fait).forEach((v) => store.patch("valise", v.id, { fait: false })); }
   else if (act === "edit-dep") editDep(S.depenses.find((d) => d.id === id));
-  else if (act === "edit-annonce") editAnnonce(S.annonces.find((x) => x.id === id));
-  else if (act === "add-annonce") editAnnonce(null);
   else if (act === "alerte") { const k = a.dataset.k; store.patch("reglages", "general", { [k]: !R()[k] }); }
   else if (act === "notif-on") activerNotifs();
   else if (act === "alerte-stop") { store.patch("reglages", "general", { [a.dataset.k]: true }); toast("Alertes arrêtées pour tout le monde"); }
