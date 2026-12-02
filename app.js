@@ -161,7 +161,7 @@ function restoreForms(saved) {
   for (const [k, v] of Object.entries(saved)) {
     const f = document.querySelector(`#app form[data-form="${k}"]`);
     if (!f || k === "reglages" || k === "alertes") continue; // les réglages se réaffichent avec les valeurs enregistrées
-    for (const [n, val] of Object.entries(v)) { const el = f.elements[n]; if (el && el.type === "checkbox") { if (k === "killer-start") el.checked = val; } else if (el && (val !== "" || k === "quiz-start")) el.value = val; } // quiz : un prénom effacé doit rester effacé
+    for (const [n, val] of Object.entries(v)) { const el = f.elements[n]; if (el && el.type === "checkbox") { if (k === "killer-start" || k === "quiz-start") el.checked = val; } else if (el && val !== "") el.value = val; }
     if (v.devise) { f.querySelectorAll("[data-devise]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.devise === v.devise)); conv(f); }
   }
 }

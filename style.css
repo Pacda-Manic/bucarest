@@ -226,6 +226,7 @@ ul.chasse .qui{font-size:13px;font-weight:600;white-space:nowrap;color:#ff6b7d}
 .quiz-opts{display:grid;gap:8px}
 .quiz-opt{min-height:52px;justify-content:flex-start;text-align:left;font-size:16px;padding:8px 14px}
 .quiz-opt:disabled{cursor:default;opacity:.55}
+.quiz-opt.choisi{opacity:1;border:2px solid var(--yel)}
 .quiz-opt.bon{opacity:1;background:#1f7a3a;border-color:#1f7a3a;color:#fff}
 .quiz-opt.faux{opacity:1;background:var(--red);border-color:var(--red);color:#fff}
 .quiz-res{margin-top:14px;display:grid;gap:8px}

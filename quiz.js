@@ -1,8 +1,7 @@
-// Quiz du Comte : sur un seul téléphone qu'on se passe, jusqu'à 4 joueurs répondent chacun à leur tour.
-// Rien n'est envoyé dans la base : la partie reste sur ce téléphone (localStorage).
+// Questions du quiz du Comte (jeu dans jeux.js : chacun répond sur son téléphone).
 
 // t : "m" = la série Mercredi, "v" = vampires (livres, films, séries). r = la bonne réponse, f = les fausses.
-const Q = [
+export const Q = [
   { t: "m", q: "Comment s'appelle la main qui accompagne Mercredi partout ?", r: "La Chose", f: ["La Main", "Gaston", "Pouce"], i: "En anglais, elle s'appelle Thing." },
   { t: "m", q: "Dans quelle école Mercredi est-elle envoyée ?", r: "Nevermore", f: ["Poudlard", "Ravenwood", "Blackmoor"], i: "Une école pour les « parias » : loups-garous, sirènes, Gorgones…" },
   { t: "m", q: "De quel instrument Mercredi joue-t-elle ?", r: "Du violoncelle", f: ["Du piano", "Du violon", "De la harpe"], i: "Dans le premier épisode, elle joue « Paint It Black » des Rolling Stones." },
@@ -43,92 +42,4 @@ const Q = [
   { t: "v", q: "Le Comte vampire de la série pour enfants 1, rue Sésame adore…", r: "Compter", f: ["Chanter", "Dormir", "Cuisiner"], i: "En anglais, « count » veut dire à la fois « comte » et « compter »." },
 ];
 
-const KEY = "bucarest-quiz", NOMS = "bucarest-quiz-noms";
-const THEMES = { tout: "Tout", m: "🖤 Mercredi", v: "🧛 Vampires" };
-const melange = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const lire = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
-const ecrire = (s) => (s ? localStorage.setItem(KEY, JSON.stringify(s)) : localStorage.removeItem(KEY));
-// Une partie enregistrée avant un changement de la liste des questions ne doit pas planter.
-const valide = (s) => !!s && Array.isArray(s.noms) && s.noms.length > 0 && Array.isArray(s.scores) && s.scores.length === s.noms.length
-  && Array.isArray(s.qs) && s.qs.every((n) => Q[n]) && Number.isInteger(s.i) && s.i >= 0 && s.i <= s.qs.length
-  && (s.i === s.qs.length || (Array.isArray(s.opts) && s.opts.includes(Q[s.qs[s.i]].r)));
-let calme = 0; // après « suivant » ou « rejouer », un 2e tap trop rapide ne doit pas répondre à la question d'après
-const options = (n) => melange([Q[n].r, ...Q[n].f]);
-
-export function vQuiz(esc, prenoms) {
-  const s = lire();
-  if (!valide(s)) {
-    let noms = []; try { noms = JSON.parse(localStorage.getItem(NOMS)) || []; } catch {}
-    if (!noms.length) noms = prenoms.slice(0, 4);
-    return `<p class="hint">Un seul téléphone pour tout le monde : chacun répond à son tour, puis passe le téléphone au suivant.</p>
-      <form class="inline" data-form="quiz-start" style="margin-top:12px">
-        <div class="f2">${[0, 1, 2, 3].map((k) => `<label class="f"><span>Joueur ${k + 1}</span><input name="n${k}" maxlength="20" autocomplete="off" value="${esc(noms[k] || "")}"${k ? ' placeholder="(personne)"' : ' required pattern=".*\\S.*"'}></label>`).join("")}</div>
-        <div class="f2"><label class="f"><span>Thème</span><select name="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
-        <label class="f"><span>Questions par joueur</span><select name="nb"><option>3</option><option selected>5</option><option>8</option></select></label></div>
-        <button class="btn primary" type="submit">❓ Lancer le quiz</button></form>`;
-  }
-  const n = s.noms.length;
-  const tableau = `<div class="quiz-scores">${s.noms.map((x, k) => `<span class="${s.i < s.qs.length && s.i % n === k ? "tour" : ""}">${esc(x)} <b>${s.scores[k]}</b></span>`).join("")}</div>`;
-  if (s.i >= s.qs.length) {
-    const max = Math.max(...s.scores);
-    const rang = s.noms.map((x, k) => [x, s.scores[k]]).sort((a, b) => b[1] - a[1]);
-    const gagnants = rang.filter(([, sc]) => sc === max).map(([x]) => esc(x));
-    const liste = (a) => (a.length > 1 ? a.slice(0, -1).join(", ") + " et " + a[a.length - 1] : a[0]);
-    const medaille = (sc) => ["🥇", "🥈", "🥉"][rang.filter(([, o]) => o > sc).length] || "";
-    return `<div class="card gagnant"><h3>🏆 ${n === 1 ? `${esc(s.noms[0])} : ${max} sur ${s.qs.length}` : gagnants.length > 1 ? `Égalité : ${liste(gagnants)} !` : `${gagnants[0]} est le Comte du quiz !`}</h3>
-      <table>${rang.map(([x, sc]) => `<tr><td>${medaille(sc)} ${esc(x)}</td><td class="n">${sc} / ${s.qs.length / n}</td></tr>`).join("")}</table></div>
-      <div class="row"><button class="btn primary" type="button" data-act="quiz-rejouer">Rejouer</button><button class="btn" type="button" data-act="quiz-stop">Changer les joueurs</button></div>`;
-  }
-  const num = s.qs[s.i], q = Q[num], joueur = s.noms[s.i % n];
-  const rep = s.rep; // réponse choisie (texte) ou null
-  const btns = s.opts.map((o, k) => {
-    const cls = rep == null ? "" : o === q.r ? " bon" : o === rep ? " faux" : "";
-    return `<button class="btn quiz-opt${cls}" type="button" data-act="quiz-rep" data-id="${k}"${rep == null ? "" : " disabled"}>${esc(o)}</button>`;
-  }).join("");
-  const apres = rep == null ? "" : `<div class="quiz-res"><p><b>${rep === q.r ? "✅ Bravo !" : `❌ C'était : ${esc(q.r)}`}</b></p>${q.i ? `<p>${esc(q.i)}</p>` : ""}
-    <button class="btn primary" type="button" data-act="quiz-suivant">${s.i + 1 >= s.qs.length ? "Voir le résultat" : `Au tour de ${esc(s.noms[(s.i + 1) % n])} →`}</button></div>`;
-  return `${tableau}
-    <div class="card quiz"><p class="hint">Question ${s.i + 1} sur ${s.qs.length} · ${q.t === "m" ? THEMES.m : THEMES.v}</p>
-      <p class="quiz-qui">À toi, <b>${esc(joueur)}</b> !</p>
-      <h3>${esc(q.q)}</h3><div class="quiz-opts">${btns}</div>${apres}</div>
-    <p style="margin-top:16px"><button class="btn small danger" type="button" data-act="quiz-stop">Arrêter le quiz</button></p>`;
-}
-
-function nouvellePartie(noms, theme, nb) {
-  const pool = melange(Q.map((_, k) => k).filter((k) => theme === "tout" || Q[k].t === theme));
-  const par = Math.max(1, Math.min(nb, Math.floor(pool.length / noms.length)));
-  const qs = pool.slice(0, par * noms.length);
-  return { noms, theme, nb, scores: noms.map(() => 0), qs, i: 0, rep: null, opts: options(qs[0]) };
-}
-
-export function actQuiz(act, a) {
-  const s = lire();
-  if (act === "quiz-rep") {
-    if (!valide(s) || s.rep != null || s.i >= s.qs.length || Date.now() < calme) return true;
-    const o = s.opts[Number(a.dataset.id)]; if (o == null) return true;
-    s.rep = o;
-    if (o === Q[s.qs[s.i]].r) { s.scores[s.i % s.noms.length]++; try { navigator.vibrate && navigator.vibrate(80); } catch {} }
-    else { try { navigator.vibrate && navigator.vibrate([60, 60, 60]); } catch {} }
-    ecrire(s);
-  } else if (act === "quiz-suivant") {
-    if (!valide(s) || s.rep == null) return true;
-    s.i++; s.rep = null; s.opts = s.i < s.qs.length ? options(s.qs[s.i]) : [];
-    ecrire(s); scrollTo(0, 0); calme = Date.now() + 600;
-  } else if (act === "quiz-rejouer") {
-    if (valide(s)) { ecrire(nouvellePartie(s.noms, s.theme || "tout", s.nb || 5)); calme = Date.now() + 600; }
-  } else if (act === "quiz-stop") {
-    if (valide(s) && s.i < s.qs.length && !confirm("Arrêter le quiz ?")) return true;
-    ecrire(null);
-  } else return false;
-  return true;
-}
-
-export function submitQuiz(kind, fd) {
-  if (kind !== "quiz-start") return false;
-  const noms = [0, 1, 2, 3].map((k) => (fd["n" + k] || "").trim().slice(0, 20)).filter(Boolean);
-  if (!noms.length) return true;
-  localStorage.setItem(NOMS, JSON.stringify(noms));
-  const theme = THEMES[fd.theme] ? fd.theme : "tout";
-  ecrire(nouvellePartie(noms, theme, Number(fd.nb) || 5));
-  return true;
-}
+export const THEMES = { tout: "Tout", m: "🖤 Mercredi", v: "🧛 Vampires" };

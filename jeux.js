@@ -2,7 +2,7 @@
 // Tout est rangé dans la base de la famille : collection « jeu » (joueurs, partie, morsures, palmarès) et « chasse ».
 // Qui est qui : chaque téléphone retient seulement l'identifiant de son joueur (localStorage), rien de personnel.
 
-import { vQuiz, actQuiz, submitQuiz } from "./quiz.js";
+import { Q, THEMES } from "./quiz.js";
 
 let C = null; // { S, store(), esc, toast, uid, openDialog, render, edit() }
 export function initJeux(ctx) { C = ctx; }
@@ -96,7 +96,7 @@ const melange = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { co
 export function vJeux() {
   const { esc } = C;
   const m = moi(), connu = joueurs().some((j) => j.id === m);
-  const qui = onglet === "quiz" ? "" : connu
+  const qui = connu
     ? `<p class="lead">Tu joues : <b>${esc(nom(m))}</b> · <button class="btn small" type="button" data-act="jeu-quitter">Ce n'est pas moi</button></p>`
     : `<div class="card" style="margin-bottom:16px"><h3>Qui es-tu ?</h3>
         ${joueurs().length ? `<div class="row">${joueurs().map((j) => `<button class="btn" type="button" data-act="jeu-moi" data-id="${esc(j.id)}">${esc(j.prenom)}</button>`).join("")}</div>` : ""}
@@ -104,7 +104,7 @@ export function vJeux() {
         <p class="hint" style="margin-top:8px">Seul le prénom est enregistré.</p></div>`;
   const seg = `<div class="seg" role="group" style="margin-bottom:16px"><button type="button" data-act="jeu-onglet" data-id="killer" aria-pressed="${onglet === "killer"}">🩸 Killer</button><button type="button" data-act="jeu-onglet" data-id="chasse" aria-pressed="${onglet === "chasse"}">🦇 Chasse</button><button type="button" data-act="jeu-onglet" data-id="quiz" aria-pressed="${onglet === "quiz"}">❓ Quiz</button></div>`;
   return `<section class="band sec jeux"><div class="wrap" style="max-width:720px">
-    <h2>Les jeux du Comte</h2>${qui}${seg}${onglet === "chasse" ? vChasse() : onglet === "quiz" ? vQuiz(esc, joueurs().map((j) => j.prenom)) : vKiller()}
+    <h2>Les jeux du Comte</h2>${qui}${seg}${onglet === "chasse" ? vChasse() : onglet === "quiz" ? vQuiz() : vKiller()}
     ${C.edit() && joueurs().length ? `<h3 class="g">Joueurs</h3><div class="row">${joueurs().map((j) => `<button class="btn small danger" type="button" data-act="jeu-suppr-joueur" data-id="${esc(j.id)}">✕ ${esc(j.prenom)}</button>`).join("")}</div>` : ""}
   </div></section>`;
 }
@@ -167,6 +167,100 @@ function vChasse() {
     ${classement.length ? `<p style="margin-top:16px"><button class="btn small" type="button" data-act="chasse-reset">Tout recommencer</button></p>` : ""}`;
 }
 
+/* ---------- Quiz du Comte : chacun répond sur son téléphone ---------- */
+// Document jeu/quiz : { type, etat encours|fini|annulee, joueurs, theme, qs (numéros des questions), i (question en cours),
+// opts (réponses mélangées de la question en cours), revele, reponses { i: { joueur: réponse } }, scores { joueur: points } }.
+// Toutes les écritures passent par des transactions : deux téléphones qui touchent en même temps ne s'écrasent pas.
+const quiz = () => jeu().find((d) => d.id === "quiz");
+const quizEnCours = (z) => !!z && z.etat === "encours" && Array.isArray(z.joueurs) && Array.isArray(z.qs) && Array.isArray(z.opts)
+  && Number.isInteger(z.i) && !!Q[z.qs[z.i]];
+const repsDe = (z, i = z.i) => (z.reponses || {})[i] || {};
+const optsDe = (n) => melange([Q[n].r, ...Q[n].f]);
+function points(z, reps) {
+  const s = { ...(z.scores || {}) }, bonne = Q[z.qs[z.i]].r;
+  for (const id of z.joueurs) s[id] = (s[id] || 0) + (reps[id] === bonne ? 1 : 0);
+  return s;
+}
+let quizCalme = 0; // juste après un changement d'écran (nouvelle question, réponse révélée), un tap ne doit pas répondre par erreur
+let quizVu = "";
+
+function classementQuiz(z) {
+  const { esc } = C;
+  const rang = z.joueurs.map((id) => [id, (z.scores || {})[id] || 0]).sort((a, b) => b[1] - a[1]);
+  if (!rang.length) return "";
+  const max = rang[0][1], gagnants = rang.filter(([, s]) => s === max).map(([id]) => esc(nom(id)));
+  const liste = (a) => (a.length > 1 ? a.slice(0, -1).join(", ") + " et " + a[a.length - 1] : a[0]);
+  const medaille = (s) => ["🥇", "🥈", "🥉"][rang.filter(([, o]) => o > s).length] || "";
+  return `<div class="card gagnant"><h3>🏆 ${rang.length === 1 ? `${gagnants[0]} : ${max} sur ${z.qs.length}` : gagnants.length > 1 ? `Égalité : ${liste(gagnants)} !` : `${gagnants[0]} est le Comte du quiz !`}</h3>
+    <table>${rang.map(([id, s]) => `<tr><td>${medaille(s)} ${esc(nom(id))}</td><td class="n">${s} / ${z.qs.length}</td></tr>`).join("")}</table></div>`;
+}
+
+function vQuiz() {
+  const { esc } = C;
+  const z = quiz(), m = moi();
+  if (!quizEnCours(z)) {
+    const js = joueurs();
+    return `${z && z.etat === "fini" ? classementQuiz(z) : ""}
+      <p class="hint">Chacun répond sur son téléphone. Quand tout le monde a répondu, la bonne réponse s'affiche chez tout le monde.</p>
+      ${js.length ? `<form class="inline" data-form="quiz-start" style="margin-top:12px"><span class="hint">Qui joue ?</span>
+        ${js.map((j) => `<label class="check-line"><input type="checkbox" name="j-${esc(j.id)}" checked> ${esc(j.prenom)}</label>`).join("")}
+        <div class="f2"><label class="f"><span>Thème</span><select name="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
+        <label class="f"><span>Nombre de questions</span><select name="nb"><option>10</option><option selected>15</option><option>20</option></select></label></div>
+        <button class="btn primary" type="submit">❓ Lancer le quiz</button></form>`
+        : `<p class="empty" style="margin-top:12px">Chacun choisit d'abord son prénom en haut, sur son téléphone.</p>`}`;
+  }
+  const vu = `${z.debut}-${z.i}-${!!z.revele}`;
+  if (vu !== quizVu) { if (quizVu) quizCalme = Math.max(quizCalme, Date.now() + 700); quizVu = vu; }
+  const q = Q[z.qs[z.i]], reps = repsDe(z), mien = reps[m], joue = z.joueurs.includes(m);
+  const scores = `<div class="quiz-scores">${z.joueurs.map((id) => `<span class="${id === m ? "tour" : ""}">${esc(nom(id))} <b>${(z.scores || {})[id] || 0}</b>${!z.revele && reps[id] != null ? " ✓" : ""}</span>`).join("")}</div>`;
+  const btns = z.opts.map((o, k) => {
+    const cls = z.revele ? (o === q.r ? " bon" : o === mien ? " faux" : "") : o === mien ? " choisi" : "";
+    return `<button class="btn quiz-opt${cls}" type="button" data-act="quiz-rep" data-id="${k}" data-q="${z.i}"${z.revele || mien != null || !joue ? " disabled" : ""}>${esc(o)}</button>`;
+  }).join("");
+  const attente = z.joueurs.filter((id) => reps[id] == null);
+  const bas = !z.revele
+    ? `<p class="hint" style="margin-top:12px">${!joue ? "Tu regardes : tu ne joues pas cette partie. " : mien != null ? "✅ Réponse envoyée. " : ""}${attente.length ? `On attend : ${attente.map((id) => `<b>${esc(nom(id))}</b>`).join(", ")}.` : ""}</p>
+       ${attente.length ? `<button class="btn small" type="button" data-act="quiz-reveler" data-q="${z.i}">Révéler sans attendre</button>` : ""}`
+    : `<div class="quiz-res"><p><b>${mien == null ? `La réponse : ${esc(q.r)}` : mien === q.r ? "✅ Bravo !" : `❌ C'était : ${esc(q.r)}`}</b></p>
+       <ul class="journal">${z.joueurs.map((id) => `<li>${reps[id] === q.r ? "✅" : reps[id] != null ? "❌" : "💤"} <b>${esc(nom(id))}</b>${reps[id] != null && reps[id] !== q.r ? `<span class="sub">${esc(reps[id])}</span>` : ""}</li>`).join("")}</ul>
+       ${q.i ? `<p>${esc(q.i)}</p>` : ""}
+       <button class="btn primary" type="button" data-act="quiz-suivant" data-q="${z.i}">${z.i + 1 >= z.qs.length ? "Voir le résultat" : "Question suivante →"}</button></div>`;
+  return `${scores}
+    <div class="card quiz"><p class="hint">Question ${z.i + 1} sur ${z.qs.length} · ${q.t === "m" ? THEMES.m : THEMES.v}</p>
+      <h3>${esc(q.q)}</h3><div class="quiz-opts">${btns}</div>${bas}</div>
+    <p style="margin-top:16px"><button class="btn small danger" type="button" data-act="quiz-stop">Arrêter le quiz</button></p>`;
+}
+
+function actQuiz(act, a) {
+  const st = C.store(), m = moi(), qi = Number(a.dataset.q);
+  const reseau = () => C.toast("Pas de réseau : réessaie dans un instant");
+  if (act === "quiz-rep") {
+    if (Date.now() < quizCalme) return true;
+    const k = Number(a.dataset.id);
+    st.update("jeu", "quiz", (p) => {
+      if (!quizEnCours(p) || p.i !== qi || p.revele || !p.joueurs.includes(m)) return null;
+      const reps = repsDe(p, qi), o = p.opts[k];
+      if (reps[m] != null || o == null) return null;
+      const n = { ...reps, [m]: o };
+      const patch = { reponses: { ...(p.reponses || {}), [qi]: n } };
+      if (p.joueurs.every((id) => n[id] != null)) Object.assign(patch, { revele: true, scores: points(p, n) }); // le dernier qui répond révèle
+      return patch;
+    }).then((ok) => { if (ok) try { navigator.vibrate && navigator.vibrate(60); } catch {} }).catch(reseau);
+  } else if (act === "quiz-reveler") {
+    if (!confirm("Montrer la réponse sans attendre les autres ?")) return true;
+    st.update("jeu", "quiz", (p) => (quizEnCours(p) && p.i === qi && !p.revele ? { revele: true, scores: points(p, repsDe(p, qi)) } : null)).catch(reseau);
+  } else if (act === "quiz-suivant") {
+    quizCalme = Date.now() + 700;
+    st.update("jeu", "quiz", (p) => {
+      if (!quizEnCours(p) || p.i !== qi || !p.revele) return null; // un autre téléphone est déjà passé à la suite
+      return qi + 1 >= p.qs.length ? { etat: "fini", fin: Date.now() } : { i: qi + 1, revele: false, opts: optsDe(p.qs[qi + 1]) };
+    }).then(() => scrollTo(0, 0)).catch(reseau);
+  } else if (act === "quiz-stop") {
+    if (confirm("Arrêter le quiz pour tout le monde ?")) st.update("jeu", "quiz", (p) => (quizEnCours(p) ? { etat: "annulee" } : null)).catch(reseau);
+  } else return false;
+  return true;
+}
+
 /* ---------- La morsure, en plein écran sur le téléphone de la victime ---------- */
 export function overlayJeu() {
   const { esc } = C;
@@ -192,7 +286,8 @@ export function actJeu(act, a) {
   else if (act === "jeu-quitter") { localStorage.removeItem(MOI_KEY); C.render(); }
   else if (act === "jeu-suppr-joueur") {
     const p = partie();
-    if (enCours(p) && p.ordre.includes(id)) C.toast("Impossible pendant une partie : arrêtez-la d'abord");
+    const z = quiz();
+    if ((enCours(p) && p.ordre.includes(id)) || (quizEnCours(z) && z.joueurs.includes(id))) C.toast("Impossible pendant une partie : arrêtez-la d'abord");
     else if (confirm(`Retirer ${nom(id)} des joueurs ?`)) st.del("jeu", id);
   }
   else if (act === "killer-voir") {
@@ -287,7 +382,18 @@ export function submitJeu(kind, fd, f) {
     const items = C.S.chasse || [];
     st.put("chasse", "c-" + C.uid(), { texte: fd.texte.trim(), ordre: Math.max(0, ...items.map((x) => x.ordre ?? 0)) + 10, par: null, at: null });
     f.reset();
-  } else if (!submitQuiz(kind, fd)) return false;
+  } else if (kind === "quiz-start") {
+    const ids = joueurs().filter((j) => f.elements["j-" + j.id] && f.elements["j-" + j.id].checked).map((j) => j.id);
+    if (!ids.length) { C.toast("Coche au moins un joueur"); return true; }
+    const theme = THEMES[fd.theme] ? fd.theme : "tout";
+    const qs = melange(Q.map((_, k) => k).filter((k) => theme === "tout" || Q[k].t === theme)).slice(0, Number(fd.nb) || 15);
+    if (!qs.length) { C.toast("Aucune question pour ce thème"); return true; }
+    // Transaction : si deux téléphones lancent en même temps, le second ne remplace pas la partie du premier.
+    // (Les maps vides remplacent bien les réponses et scores de la partie d'avant, même en fusion.)
+    st.update("jeu", "quiz", (p) => (quizEnCours(p) ? null : { type: "quiz", etat: "encours", joueurs: ids, theme, qs, i: 0, opts: optsDe(qs[0]), revele: false, reponses: {}, scores: {}, debut: Date.now(), fin: null }))
+      .then((ok) => C.toast(ok ? "❓ Que le quiz commence !" : "Un quiz est déjà en cours"))
+      .catch(() => C.toast("Pas de réseau : réessaie dans un instant"));
+  } else return false;
   return true;
 }
 
