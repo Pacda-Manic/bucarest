@@ -18,7 +18,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .hero p{margin:0;max-width:62ch;color:#dbe5ff}
 .keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:10px;margin:4px 0 0;padding:0;list-style:none}
 .keys li{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:12px;padding:10px 14px}
-.keys b{display:block;font:600 22px/1.1 Fraunces,Georgia,serif;color:var(--yel);white-space:nowrap}
+.keys b{display:block;font:600 22px/1.1 Fraunces,Georgia,serif;color:var(--yel);overflow-wrap:break-word}
 .keys span{font-size:14px;color:#dbe5ff}
 .sky{display:block;width:100%;height:clamp(170px,26vw,330px);margin-top:4px}
 .hero .btn{background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.3);justify-self:start}
