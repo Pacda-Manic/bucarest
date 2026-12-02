@@ -144,3 +144,11 @@ nav.bottom button[aria-current=page]{color:var(--yel)}
 @media(max-width:900px){.dgrid{grid-template-columns:minmax(0,1fr)}.dhead{position:static;display:grid;grid-template-columns:140px minmax(0,1fr);gap:16px;align-items:center}.dhead .stats,.dhead .edit-row{grid-column:1/-1}}
 @media(max-width:600px){.dhead{grid-template-columns:minmax(0,1fr)}.dhead svg{max-width:240px}.cols{grid-template-columns:minmax(0,1fr)}ol.tl::before{left:66px}.stop,.move{grid-template-columns:52px minmax(0,1fr);gap:30px}.stop::before{left:60px}.t{font-size:18px}.add-row{margin-left:82px}table{font-size:14px}th,td{padding:7px 4px}}
 @media(prefers-reduced-motion:no-preference){.sun{animation:rise 2.4s ease-out both}@keyframes rise{from{transform:translateY(40px);opacity:.2}to{transform:none;opacity:1}}}
+
+/* Fiche Détails */
+.fiche{padding:20px;overflow-y:auto;max-height:90vh}
+.fiche h2{font-size:28px;margin-bottom:8px}
+.fiche p{margin:0 0 12px;line-height:1.6}
+.fiche p b{color:var(--accent)}
+.fiche .sum{color:var(--mute)}
+

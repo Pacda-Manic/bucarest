@@ -227,7 +227,7 @@ function vEtape(x, i, n) {
   return `<li class="stop${x.fait ? " done" : ""}"><span class="t">${esc(x.heure)}</span><div>
     <h3>${esc(x.nom)}${x.option ? '<span class="opt">option</span>' : ""}</h3>
     ${x.desc ? `<p>${rich(x.desc)}</p>` : ""}${x.astuce ? `<p class="tip">${rich(x.astuce)}</p>` : ""}
-    <div class="row">${cost}${x.lieu ? `<a class="btn" href="${esc(mapq(x.lieu))}" target="_blank" rel="noopener">Voir sur la carte</a>` : ""}
+    <div class="row">${x.dureeVisite ? `<span class="chip">⏱ ${esc(x.dureeVisite)}</span>` : ""}${cost}${x.details ? `<button class="btn primary" type="button" data-act="details" data-id="${esc(x.id)}">Détails</button>` : ""}${x.lieu ? `<a class="btn" href="${esc(mapq(x.lieu))}" target="_blank" rel="noopener">Voir sur la carte</a>` : ""}
       <button class="btn" type="button" data-act="fait" data-id="${esc(x.id)}" aria-pressed="${!!x.fait}">${x.fait ? "Fait ✓" : "Marquer comme fait"}</button></div>
     ${edit ? editRow(x, i, n) : ""}</div></li>`;
 }
@@ -361,6 +361,20 @@ function openDialog(title, body, onSave, onDelete) {
   dlg.showModal();
 }
 
+// Fiche « Détails » d'une étape : lecture seule, avec le bouton carte.
+function showDetails(x) {
+  if (!x) return;
+  if (!dlg.isConnected) document.body.append(dlg);
+  const paras = String(x.details || "").split(/\n+/).filter(Boolean).map((p) => `<p>${rich(p)}</p>`).join("");
+  dlg.innerHTML = `<div class="fiche"><p class="date">${esc(x.heure)}${x.dureeVisite ? " · ⏱ " + esc(x.dureeVisite) : ""}</p><h2>${esc(x.nom)}</h2>
+    ${x.desc ? `<p class="sum">${rich(x.desc)}</p>` : ""}${paras}
+    ${x.astuce ? `<p class="tip">${rich(x.astuce)}</p>` : ""}
+    <div class="actions">${x.lieu ? `<a class="btn left" href="${esc(mapq(x.lieu))}" target="_blank" rel="noopener">Voir sur la carte</a>` : ""}<button class="btn primary" type="button" data-d="close">Fermer</button></div></div>`;
+  dlg.querySelector('[data-d="close"]').onclick = () => dlg.close();
+  dlg.showModal();
+  dlg.querySelector(".fiche").scrollTop = 0;
+}
+
 const joursOpts = () => joursTries().map((j) => [j.id, dateFR(j.date) + " — " + j.titre]);
 const nextOrdre = (jid) => Math.max(-10, ...etapesDu(jid).map((e) => e.ordre ?? 0)) + 10;
 
@@ -394,8 +408,10 @@ function editEtape(x, jourId, type) {
       fld("Astuce (mettre **entre deux étoiles** pour du gras)", "astuce", x.astuce, "textarea") +
       `<div class="f2">${fld("Entrée pour la famille (€)", "cout", money(x.cout), "text", 'inputmode="decimal" placeholder="Vide si gratuit"')}${fld("Note du prix", "coutNote", x.coutNote, "text", 'placeholder="Ex. : pour 4"')}</div>` +
       fld("Lieu pour le bouton carte (adresse ou nom)", "lieu", x.lieu) +
+      fld("Durée sur place", "dureeVisite", x.dureeVisite, "text", 'placeholder="Ex. : 45 min à 1 h"') +
+      fld("Fiche détaillée (bouton Détails ; **À voir :** en début de ligne pour un titre)", "details", x.details, "textarea", 'style="min-height:200px"') +
       `<label class="check-line"><input type="checkbox" name="option" ${x.option ? "checked" : ""}> En option (pas compté dans le budget prévu)</label>`,
-      (fd) => save(fd, { nom: fd.nom.trim(), desc: fd.desc.trim(), astuce: fd.astuce.trim(), coutNote: fd.coutNote.trim(), lieu: fd.lieu.trim(), option: !!fd.option }),
+      (fd) => save(fd, { nom: fd.nom.trim(), desc: fd.desc.trim(), astuce: fd.astuce.trim(), coutNote: fd.coutNote.trim(), lieu: fd.lieu.trim(), option: !!fd.option, dureeVisite: fd.dureeVisite.trim(), details: fd.details.trim() }),
       isNew ? null : () => store.del("etapes", x.id));
   }
 }
@@ -479,6 +495,7 @@ document.addEventListener("click", (e) => {
   if (act === "toggle-edit") { edit = !edit; localStorage.setItem("bucarest-edit", edit ? "1" : "0"); render(); }
   else if (act === "fait") { const x = S.etapes.find((s) => s.id === id); if (x) store.patch("etapes", id, { fait: !x.fait }); }
   else if (act === "edit-etape") editEtape(S.etapes.find((s) => s.id === id));
+  else if (act === "details") showDetails(S.etapes.find((s) => s.id === id));
   else if (act === "add-stop") editEtape(null, a.dataset.jour, "stop");
   else if (act === "add-move") editEtape(null, a.dataset.jour, "move");
   else if (act === "up") swap(id, -1);
