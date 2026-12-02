@@ -1,6 +1,6 @@
 ﻿// Service worker : garde l'appli dans le tÃ©lÃ©phone pour qu'elle s'ouvre sans rÃ©seau.
 // Changer VERSION Ã  chaque mise en ligne pour que les tÃ©lÃ©phones prennent la nouvelle version.
-const VERSION = "v3";
+const VERSION = "v4";
 const CACHE = "bucarest-" + VERSION;
 const FONTS = "bucarest-polices";
 const FILES = [

@@ -167,20 +167,31 @@ function sumCost(list, type) { return list.filter((e) => e.type === type && !e.o
 function vProgramme() {
   const r = R();
   const jours = joursTries();
-  const trajets = sumCost(S.etapes, "move"), entrees = sumCost(S.etapes, "stop");
   const first = jours[0]?.date, last = jours[jours.length - 1]?.date;
-  const keys = [
-    [`${jours.length} jour${jours.length > 1 ? "s" : ""}`, first ? `${dateFR(first).toLowerCase()} → ${dateFR(last).toLowerCase()}` : "à remplir"],
-    [`≈ ${eur(trajets)}`, "trajets prévus, pour 4"],
-    [eur(entrees), "entrées prévues"],
-  ];
-  if (r.dejaPaye) keys.push([eur(r.dejaPaye), r.dejaPayeNote || "déjà payé"]);
   const today = todayISO();
+  const jourMs = 86400000, d = (iso) => new Date(iso + "T12:00").getTime();
+  const nuits = first && last ? Math.round((d(last) - d(first)) / jourMs) : 0;
+  // Compte à rebours avant le départ, puis « jour 2 sur 4 » pendant le voyage.
+  let decompte = null;
+  if (first) {
+    const avant = Math.round((d(first) - d(today)) / jourMs);
+    if (avant > 1) decompte = [`J-${avant}`, "avant le départ"];
+    else if (avant === 1) decompte = ["Demain !", "on part demain"];
+    else if (today <= last) decompte = [`Jour ${Math.round((d(today) - d(first)) / jourMs) + 1}`, `sur ${jours.length}, profitez !`];
+    else decompte = ["Souvenirs", "le voyage est fini"];
+  }
+  const keys = [];
+  if (decompte) keys.push(decompte);
+  keys.push([`${nuits} nuit${nuits > 1 ? "s" : ""}`, first ? `du ${dateFR(first).toLowerCase()} au ${dateFR(last).toLowerCase()}` : "à remplir"]);
+  const envie1 = r.envie1 ?? "Dracula", envie1Txt = r.envie1Txt ?? "sa vraie cour, en pleine vieille ville";
+  const envie2 = r.envie2 ?? "360 maisons", envie2Txt = r.envie2Txt ?? "de village à visiter en plein air";
+  if (envie1) keys.push([envie1, envie1Txt]);
+  if (envie2) keys.push([envie2, envie2Txt]);
   return `<header class="band hero"><div class="wrap">
       <h1>${esc(r.titre || "Bucarest en famille")}</h1>
       ${r.intro ? `<p>${rich(r.intro)}</p>` : ""}
       <ul class="keys">${keys.map(([b, s]) => `<li><b>${esc(b)}</b><span>${esc(s)}</span></li>`).join("")}</ul>
-      ${edit ? `<button class="btn" type="button" data-act="edit-hero">✏️ Titre, texte, déjà payé</button>` : ""}
+      ${edit ? `<button class="btn" type="button" data-act="edit-hero">✏️ Titre, texte, cases du haut</button>` : ""}
     </div>${SKY}</header>
     <nav class="tabs" aria-label="Jours"><div class="wrap">${jours.map((j) => `<a href="#j-${esc(j.id)}" class="${j.date === today ? "today" : ""}">${esc(shortFR(j.date))}</a>`).join("")}</div></nav>
     <main>${jours.map(vJour).join("") || `<section class="band"><div class="wrap"><p class="empty">Aucun jour pour l'instant.</p></div></section>`}
@@ -269,7 +280,7 @@ function vDepenses() {
       <p><b>${eur(total)}</b> dépensés sur ${eur(budget)}. ${total <= budget ? `Il reste <b>${eur(budget - total)}</b>.` : `Dépassement de <b>${eur(total - budget)}</b>.`}</p>
       <div class="progress${total > budget ? " over" : ""}"><i style="width:${Math.min(100, Math.round((total / budget) * 100))}%"></i></div>`
       : `<p>${eur(total)} dépensés. Pas de budget fixé : on le règle dans les réglages.</p>`}
-      <p class="hint" style="margin-top:8px">Prévu par le programme : ≈ ${eur(trajets)} de trajets et ${eur(entrees)} d'entrées.</p></div>`;
+      <p class="hint" style="margin-top:8px">Prévu par le programme : ≈ ${eur(trajets)} de trajets et ${eur(entrees)} d'entrées.${r.dejaPaye ? ` Déjà payé avant de partir : ${eur(r.dejaPaye)} (${esc(r.dejaPayeNote || "hôtel et vols")}).` : ""}</p></div>`;
   return `<section class="band sec"><div class="wrap">
     <h2>Dépenses</h2>
     <div class="cards" style="margin-bottom:18px">${budgetCard}
@@ -307,6 +318,7 @@ function vReglages() {
     <form class="inline" data-form="reglages">
       <div class="f2"><label class="f"><span>Taux : 1 € = … lei</span><input name="taux" inputmode="decimal" value="${esc(String(r.taux ?? "").replace(".", ","))}"></label>
       <label class="f"><span>Budget sur place (€)</span><input name="budget" inputmode="decimal" value="${esc(r.budget ? String(r.budget).replace(".", ",") : "")}" placeholder="Aucun"></label></div>
+      <label class="f"><span>Déjà payé avant de partir (€)</span><input name="dejaPaye" inputmode="decimal" value="${esc(r.dejaPaye ? String(r.dejaPaye).replace(".", ",") : "")}" placeholder="0"></label>
       <button class="btn primary" type="submit">Enregistrer</button>
     </form>
     <h3 class="g">Cacher</h3>
@@ -406,8 +418,10 @@ function editHero() {
   const r = R();
   openDialog("Titre et en-tête",
     fld("Titre", "titre", r.titre) + fld("Texte d'introduction", "intro", r.intro, "textarea") +
-    `<div class="f2">${fld("Déjà payé (€)", "dejaPaye", money(r.dejaPaye), "text", 'inputmode="decimal"')}${fld("Libellé", "dejaPayeNote", r.dejaPayeNote)}</div>`,
-    (fd) => store.patch("reglages", "general", { titre: fd.titre.trim(), intro: fd.intro.trim(), dejaPaye: num(fd.dejaPaye) || 0, dejaPayeNote: fd.dejaPayeNote.trim() }));
+    `<p class="hint">Le compte à rebours et le nombre de nuits se calculent tout seuls. Les deux autres cases sont à vous (laisser vide pour les enlever).</p>` +
+    `<div class="f2">${fld("Case 1 : en gros", "envie1", r.envie1 ?? "Dracula")}${fld("Case 1 : en petit", "envie1Txt", r.envie1Txt ?? "sa vraie cour, en pleine vieille ville")}</div>` +
+    `<div class="f2">${fld("Case 2 : en gros", "envie2", r.envie2 ?? "360 maisons")}${fld("Case 2 : en petit", "envie2Txt", r.envie2Txt ?? "de village à visiter en plein air")}</div>`,
+    (fd) => store.patch("reglages", "general", { titre: fd.titre.trim(), intro: fd.intro.trim(), envie1: fd.envie1.trim(), envie1Txt: fd.envie1Txt.trim(), envie2: fd.envie2.trim(), envie2Txt: fd.envie2Txt.trim() }));
 }
 
 function editInfo(c, type) {
@@ -505,7 +519,7 @@ document.addEventListener("submit", (e) => {
     f.libelle.value = ""; f.montant.value = ""; conv(f); f.libelle.blur(); f.montant.blur(); toast("Dépense ajoutée");
   } else if (kind === "reglages") {
     const t = num(fd.taux); if (!t || t <= 0) return toast("Taux illisible");
-    store.patch("reglages", "general", { taux: t, budget: num(fd.budget) || 0 });
+    store.patch("reglages", "general", { taux: t, budget: num(fd.budget) || 0, dejaPaye: num(fd.dejaPaye) || 0 });
     document.activeElement?.blur(); toast("Enregistré");
   }
   deferred = false; setTimeout(render, 0);
