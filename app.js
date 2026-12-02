@@ -38,8 +38,8 @@ const R = () => (S.reglages.find((r) => r.id === "general") || {});
 
 /* ---------- Démarrage ---------- */
 function readCode() {
-  const m = location.hash.match(/f=([A-Za-z0-9-]{8,64})/);
-  if (m) { localStorage.setItem("bucarest-famille", m[1]); return m[1]; }
+  const m = (location.hash + location.search).match(/f=([A-Za-z0-9-]{8,64})/);
+  if (m) { const c = m[1].toLowerCase(); localStorage.setItem("bucarest-famille", c); return c; }
   return localStorage.getItem("bucarest-famille") || "";
 }
 
@@ -79,7 +79,7 @@ function welcome() {
     <button class="btn" id="w-new" type="button" hidden>Créer un nouveau carnet</button>
   </div></main>`;
   $("#w-go").onclick = () => {
-    const v = $("#w-code").value.trim();
+    const v = $("#w-code").value.trim().toLowerCase().replace(/\s+/g, "");
     const m = v.match(/f=([A-Za-z0-9-]{8,64})/) || v.match(/^([A-Za-z0-9-]{8,64})$/);
     if (!m) return toast("Code introuvable : collez tout le lien");
     localStorage.setItem("bucarest-famille", m[1]);

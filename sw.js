@@ -1,6 +1,6 @@
-// Service worker : garde l'appli dans le téléphone pour qu'elle s'ouvre sans réseau.
-// Changer VERSION à chaque mise en ligne pour que les téléphones prennent la nouvelle version.
-const VERSION = "v2";
+﻿// Service worker : garde l'appli dans le tÃ©lÃ©phone pour qu'elle s'ouvre sans rÃ©seau.
+// Changer VERSION Ã  chaque mise en ligne pour que les tÃ©lÃ©phones prennent la nouvelle version.
+const VERSION = "v3";
 const CACHE = "bucarest-" + VERSION;
 const FONTS = "bucarest-polices";
 const FILES = [
@@ -24,7 +24,7 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
-  // Polices Google : gardées après le premier chargement.
+  // Polices Google : gardÃ©es aprÃ¨s le premier chargement.
   if (url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com") {
     e.respondWith(caches.open(FONTS).then(async (c) => {
       const hit = await c.match(req);
@@ -36,16 +36,16 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  if (url.origin !== location.origin) return; // Firebase et Google Maps : jamais touchés.
+  if (url.origin !== location.origin) return; // Firebase et Google Maps : jamais touchÃ©s.
 
-  // Pages : le réseau d'abord (pour avoir la dernière version), le cache si pas de réseau.
+  // Pages : le rÃ©seau d'abord (pour avoir la derniÃ¨re version), le cache si pas de rÃ©seau.
   if (req.mode === "navigate") {
     e.respondWith(fetch(req).then((res) => { if (res.ok && res.type === "basic") { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then((c) => c.put("./index.html", copy))); } return res; })
       .catch(() => caches.match("./index.html", { ignoreSearch: true })));
     return;
   }
 
-  // Fichiers de l'appli : le cache d'abord (rapide, hors ligne), mis à jour en arrière-plan.
+  // Fichiers de l'appli : le cache d'abord (rapide, hors ligne), mis Ã  jour en arriÃ¨re-plan.
   e.respondWith(caches.open(CACHE).then(async (c) => {
     const hit = await c.match(req, { ignoreSearch: true });
     const net = fetch(req).then((res) => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => hit);
