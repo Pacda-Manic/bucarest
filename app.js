@@ -359,7 +359,6 @@ function vReglages() {
   return `<section class="band sec"><div class="wrap" style="max-width:720px">
     <h2>${Vt("Réglages", "La crypte (réglages)")}</h2>
     <div class="card vamp-card" style="margin-bottom:18px"><h3>🦇 Mode vampire</h3>
-      <p>${vamp ? "Le Comte veille sur ce téléphone. Les jeux sont dans l'onglet 🧛 Jeux." : "Tout le carnet passe en mode Dracula, avec deux jeux pour les filles."} Sur ce téléphone seulement.</p>
       <div class="row"><button class="btn ${vamp ? "" : "primary"}" type="button" data-act="theme">${vamp ? "Revenir au mode normal" : "Passer en mode vampire"}</button></div></div>
     <form class="inline" data-form="reglages">
       <div class="f2"><label class="f"><span>Taux : 1 € = … lei</span><input name="taux" inputmode="decimal" value="${esc(String(r.taux ?? "").replace(".", ","))}"></label>
