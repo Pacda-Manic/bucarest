@@ -2,6 +2,7 @@
 // ou, si config.js n'a pas de projet Firebase, le téléphone seul (localStorage, pour les essais).
 
 export const COLLS = ["reglages", "jours", "etapes", "infos", "valise", "depenses"];
+// Collections écrites par l'appli mais pas affichées : abonnes (téléphones à notifier), alertes (journal des envois).
 
 export async function openStore(config, code) {
   return config && config.projectId ? openCloud(config, code) : openLocal(code);

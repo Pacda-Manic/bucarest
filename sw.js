@@ -1,13 +1,32 @@
-﻿// Service worker : garde l'appli dans le tÃ©lÃ©phone pour qu'elle s'ouvre sans rÃ©seau.
-// Changer VERSION Ã  chaque mise en ligne pour que les tÃ©lÃ©phones prennent la nouvelle version.
-const VERSION = "v6";
+// Service worker : garde l'appli dans le téléphone pour qu'elle s'ouvre sans réseau.
+// Changer VERSION à chaque mise en ligne pour que les téléphones prennent la nouvelle version.
+const VERSION = "v7";
 const CACHE = "bucarest-" + VERSION;
 const FONTS = "bucarest-polices";
 const FILES = [
-  "./", "./index.html", "./style.css", "./app.js", "./store.js", "./config.js",
+  "./", "./index.html", "./style.css", "./app.js", "./store.js", "./config.js", "./alertes-commun.js",
   "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png",
   "./vendor/firebase-app.js", "./vendor/firebase-firestore.js",
 ];
+
+// Notifications envoyées par alertes/envoyer.mjs (GitHub) : { title, body, tag }.
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(d.title || "Bucarest en famille", {
+    body: d.body || "", tag: d.tag || "bucarest", renotify: true,
+    icon: "icons/icon-192.png", badge: "icons/icon-192.png", data: { url: "./" },
+  }));
+});
+
+// Toucher la notification ouvre (ou remet devant) le carnet.
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    for (const c of list) if ("focus" in c) return c.focus();
+    return self.clients.openWindow("./");
+  }));
+});
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
@@ -24,7 +43,7 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
-  // Polices Google : gardÃ©es aprÃ¨s le premier chargement.
+  // Polices Google : gardées après le premier chargement.
   if (url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com") {
     e.respondWith(caches.open(FONTS).then(async (c) => {
       const hit = await c.match(req);
@@ -36,16 +55,16 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  if (url.origin !== location.origin) return; // Firebase et Google Maps : jamais touchÃ©s.
+  if (url.origin !== location.origin) return; // Firebase et Google Maps : jamais touchés.
 
-  // Pages : le rÃ©seau d'abord (pour avoir la derniÃ¨re version), le cache si pas de rÃ©seau.
+  // Pages : le réseau d'abord (pour avoir la dernière version), le cache si pas de réseau.
   if (req.mode === "navigate") {
     e.respondWith(fetch(req).then((res) => { if (res.ok && res.type === "basic") { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then((c) => c.put("./index.html", copy))); } return res; })
       .catch(() => caches.match("./index.html", { ignoreSearch: true })));
     return;
   }
 
-  // Fichiers de l'appli : le cache d'abord (rapide, hors ligne), mis Ã  jour en arriÃ¨re-plan.
+  // Fichiers de l'appli : le cache d'abord (rapide, hors ligne), mis à jour en arrière-plan.
   e.respondWith(caches.open(CACHE).then(async (c) => {
     const hit = await c.match(req, { ignoreSearch: true });
     const net = fetch(req, { cache: "no-cache" }).then((res) => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => hit);

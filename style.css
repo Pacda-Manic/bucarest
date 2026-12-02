@@ -152,3 +152,7 @@ nav.bottom button[aria-current=page]{color:var(--yel)}
 .fiche p b{color:var(--accent)}
 .fiche .sum{color:var(--mute)}
 
+
+.banner.alerte{background:var(--red);color:#fff;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:15px}
+.banner.alerte .btn{background:#fff;color:var(--red);border-color:#fff}
+

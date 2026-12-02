@@ -6,3 +6,6 @@ export const FIREBASE = {
   projectId: "bucarest-famille-w3hpl",
   appId: "1:582624635240:web:35725c45c2ed61f1674edd",
 };
+
+// Clé publique des notifications (la clé privée est un secret GitHub).
+export const VAPID_PUBLIC = "BCWyEX79kdWJyFaIbwSwrvl4lWWdpz0wjwMEdGfJdeeJnLfLcYzUil1UYwu7wNYWiiSTZoUXGNg_wGo4ak9Ese4";

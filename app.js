@@ -1,4 +1,5 @@
-import { FIREBASE } from "./config.js";
+import { FIREBASE, VAPID_PUBLIC } from "./config.js";
+import { bandeau, DEFAUTS } from "./alertes-commun.js";
 import { openStore, COLLS } from "./store.js";
 
 /* ---------- Petits outils ---------- */
@@ -127,7 +128,7 @@ function saveForms() {
 function restoreForms(saved) {
   for (const [k, v] of Object.entries(saved)) {
     const f = document.querySelector(`#app form[data-form="${k}"]`);
-    if (!f || k === "reglages") continue; // les réglages se réaffichent avec les valeurs enregistrées
+    if (!f || k === "reglages" || k === "alertes") continue; // les réglages se réaffichent avec les valeurs enregistrées
     for (const [n, val] of Object.entries(v)) { const el = f.elements[n]; if (el && el.type !== "checkbox" && val !== "") el.value = val; }
     if (v.devise) { f.querySelectorAll("[data-devise]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.devise === v.devise)); conv(f); }
   }
@@ -140,7 +141,9 @@ function render() {
   let app = $("#app");
   if (!app) { document.body.innerHTML = '<div id="banner"></div><div id="app"></div>'; app = $("#app"); }
   const ready = COLLS.every((c) => loaded.has(c));
-  const banner = lastError ? `<div class="banner err">${esc(lastError)}</div>` : (!navigator.onLine ? `<div class="banner">Hors ligne : tout marche, vos changements partiront dès que le réseau revient.</div>` : "");
+  const al = bandeau(R());
+  const alerte = al ? `<div class="banner alerte"><span>${esc(al.texte)}</span> <button class="btn small" type="button" data-act="alerte-stop" data-k="${al.stopKey}">${esc(al.bouton)}</button></div>` : "";
+  const banner = alerte + (lastError ? `<div class="banner err">${esc(lastError)}</div>` : (!navigator.onLine ? `<div class="banner">Hors ligne : tout marche, vos changements partiront dès que le réseau revient.</div>` : ""));
   $("#banner").innerHTML = banner;
   const V = { programme: vProgramme, valise: vValise, depenses: vDepenses, infos: vInfos, reglages: vReglages }[view] || vProgramme;
   app.innerHTML = (ready ? V() : `<section class="band"><div class="wrap"><p class="empty">Chargement du carnet…</p></div></section>`) + nav();
@@ -263,11 +266,7 @@ function depEur(d) { return typeof d.eur === "number" ? d.eur : (d.devise === "R
 
 function vDepenses() {
   const r = R();
-  if (r.cacherDepenses) {
-    return `<section class="band sec"><div class="wrap"><h2>Dépenses</h2>
-      <div class="card"><h3>Dépenses cachées</h3><p>Elles sont toujours enregistrées. On peut les réafficher ici ou dans les réglages.</p>
-      <p style="margin-top:12px"><button class="btn primary" type="button" data-act="toggle-hide" data-k="cacherDepenses">Afficher les dépenses</button></p></div></div></section>`;
-  }
+
   const jours = joursTries();
   const deps = [...S.depenses].sort((a, b) => (b.cree || 0) - (a.cree || 0));
   const total = deps.reduce((s, d) => s + depEur(d), 0);
@@ -276,7 +275,7 @@ function vDepenses() {
   const byCat = CATS.map((c) => [c, deps.filter((d) => (d.categorie || "Autre") === c).reduce((s, d) => s + depEur(d), 0)]).filter(([, v]) => v > 0);
   const groups = [...jours.map((j) => [j.id, dateFR(j.date)]), ["", "Hors programme"]];
   const trajets = sumCost(S.etapes, "move"), entrees = sumCost(S.etapes, "stop");
-  const budgetCard = r.cacherBudget ? "" : `<div class="card"><h3>Budget sur place</h3>${budget > 0 ? `
+  const budgetCard = `<div class="card"><h3>Budget sur place</h3>${budget > 0 ? `
       <p><b>${eur(total)}</b> dépensés sur ${eur(budget)}. ${total <= budget ? `Il reste <b>${eur(budget - total)}</b>.` : `Dépassement de <b>${eur(total - budget)}</b>.`}</p>
       <div class="progress${total > budget ? " over" : ""}"><i style="width:${Math.min(100, Math.round((total / budget) * 100))}%"></i></div>`
       : `<p>${eur(total)} dépensés. Pas de budget fixé : on le règle dans les réglages.</p>`}
@@ -321,9 +320,19 @@ function vReglages() {
       <label class="f"><span>Déjà payé avant de partir (€)</span><input name="dejaPaye" inputmode="decimal" value="${esc(r.dejaPaye ? String(r.dejaPaye).replace(".", ",") : "")}" placeholder="0"></label>
       <button class="btn primary" type="submit">Enregistrer</button>
     </form>
-    <h3 class="g">Cacher</h3>
-    <label class="check-line"><input type="checkbox" data-act="toggle-hide" data-k="cacherDepenses" ${r.cacherDepenses ? "checked" : ""}> Cacher les dépenses</label>
-    <label class="check-line"><input type="checkbox" data-act="toggle-hide" data-k="cacherBudget" ${r.cacherBudget ? "checked" : ""}> Cacher le budget</label>
+    <h3 class="g">Alertes du retour</h3>
+    <p class="hint">Rappels sur les téléphones pour l'enregistrement du vol retour (à l'ouverture, puis toutes les 30 min), et pour le vol (2 h 30, 2 h, 1 h 30, 1 h et 30 min avant). Heures de Bucarest.</p>
+    <form class="inline" data-form="alertes">
+      <label class="f"><span>Ouverture de l'enregistrement retour</span><input type="datetime-local" name="enregRetour" value="${esc(r.enregRetour || DEFAUTS.enregRetour)}"></label>
+      <label class="f"><span>Décollage du vol retour</span><input type="datetime-local" name="volRetour" value="${esc(r.volRetour || DEFAUTS.volRetour)}"></label>
+      <button class="btn primary" type="submit">Enregistrer les heures</button>
+    </form>
+    <p class="row">Enregistrement : <b style="color:${r.alerteEnregStop ? "var(--red)" : "inherit"}">${r.alerteEnregStop ? "rappels arrêtés" : "rappels actifs"}</b> <button class="btn small" type="button" data-act="alerte" data-k="alerteEnregStop">${r.alerteEnregStop ? "Réactiver" : "Arrêter"}</button></p>
+    <p class="row">Vol : <b style="color:${r.alerteVolStop ? "var(--red)" : "inherit"}">${r.alerteVolStop ? "rappels arrêtés" : "rappels actifs"}</b> <button class="btn small" type="button" data-act="alerte" data-k="alerteVolStop">${r.alerteVolStop ? "Réactiver" : "Arrêter"}</button></p>
+    <div class="card" style="margin-top:10px"><h3>Notifications sur ce téléphone</h3>
+      <p data-notif-etat>${notifEtat()}</p>
+      <div class="row"><button class="btn primary" type="button" data-act="notif-on">Activer les notifications</button></div>
+      <p class="hint" style="margin-top:8px">À faire sur chaque téléphone. Sur iPhone, ça ne marche que dans l'appli installée sur l'écran d'accueil (iOS 16.4 ou plus).</p></div>
     <h3 class="g">Le lien de la famille</h3>
     <p class="hint">Toute personne qui a ce lien peut voir et modifier le carnet. Ne l'envoyez qu'à vous quatre.</p>
     <div class="row"><button class="btn primary" type="button" data-act="share">Envoyer le lien</button><button class="btn" type="button" data-act="copy">Copier le lien</button></div>
@@ -509,7 +518,9 @@ document.addEventListener("click", (e) => {
   else if (act === "edit-valise") editValise(S.valise.find((s) => s.id === id));
   else if (act === "valise-reset") { if (confirm("Décocher toute la valise pour tout le monde ?")) S.valise.filter((v) => v.fait).forEach((v) => store.patch("valise", v.id, { fait: false })); }
   else if (act === "edit-dep") editDep(S.depenses.find((d) => d.id === id));
-  else if (act === "toggle-hide") { const k = a.dataset.k; store.patch("reglages", "general", { [k]: a.type === "checkbox" ? a.checked : !R()[k] }); }
+  else if (act === "alerte") { const k = a.dataset.k; store.patch("reglages", "general", { [k]: !R()[k] }); }
+  else if (act === "notif-on") activerNotifs();
+  else if (act === "alerte-stop") { store.patch("reglages", "general", { [a.dataset.k]: true }); toast("Alertes arrêtées pour tout le monde"); }
   else if (act === "share") shareLink();
   else if (act === "copy") copyLink();
 });
@@ -538,6 +549,14 @@ document.addEventListener("submit", (e) => {
     const t = num(fd.taux); if (!t || t <= 0) return toast("Taux illisible");
     store.patch("reglages", "general", { taux: t, budget: num(fd.budget) || 0, dejaPaye: num(fd.dejaPaye) || 0 });
     document.activeElement?.blur(); toast("Enregistré");
+  } else if (kind === "alertes") {
+    if (!fd.enregRetour || !fd.volRetour) return toast("Heure manquante");
+    const r0 = R(), e = fd.enregRetour.slice(0, 16), v = fd.volRetour.slice(0, 16);
+    const patch = { enregRetour: e, volRetour: v };
+    if (e !== (r0.enregRetour || DEFAUTS.enregRetour)) patch.alerteEnregStop = false; // nouvelle heure : rappels réactivés
+    if (v !== (r0.volRetour || DEFAUTS.volRetour)) patch.alerteVolStop = false;
+    store.patch("reglages", "general", patch);
+    document.activeElement?.blur(); toast("Heures enregistrées");
   }
   deferred = false; setTimeout(render, 0);
 });
@@ -545,6 +564,46 @@ document.addEventListener("submit", (e) => {
 window.addEventListener("online", () => { lastError = ""; render(); });
 window.addEventListener("offline", render);
 window.addEventListener("hashchange", () => { const c = readCode(); if (c && c !== code) location.reload(); });
+
+/* ---------- Notifications ---------- */
+function notifEtat() {
+  if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window))
+    return "Ce navigateur ne peut pas recevoir de notifications. Sur iPhone : installez d'abord l'appli sur l'écran d'accueil, puis ouvrez-la depuis l'icône.";
+  if (Notification.permission === "granted") return localStorage.getItem("bucarest-notif") ? "✅ Notifications activées sur ce téléphone." : "Autorisées, mais pas encore inscrites : touchez le bouton.";
+  if (Notification.permission === "denied") return "❌ Notifications refusées. Il faut les autoriser dans les réglages du téléphone (Notifications), puis revenir ici.";
+  return "Pas encore activées sur ce téléphone.";
+}
+
+function b64ToBytes(s) {
+  const pad = "=".repeat((4 - (s.length % 4)) % 4);
+  const raw = atob((s + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+async function activerNotifs() {
+  try {
+    if (!("Notification" in window) || !("PushManager" in window)) return toast("Pas possible ici : installez l'appli sur l'écran d'accueil");
+    if (!VAPID_PUBLIC) return toast("Notifications pas encore configurées");
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") { render(); return toast("Notifications refusées"); }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    // Un ancien abonnement (autre clé, ou effacé côté envoi) ne marcherait pas : on le refait.
+    const cle = sub && sub.options && sub.options.applicationServerKey ? new Uint8Array(sub.options.applicationServerKey) : null;
+    const attendue = b64ToBytes(VAPID_PUBLIC);
+    if (sub && (!cle || cle.length !== attendue.length || cle.some((b, i) => b !== attendue[i]))) { await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC) });
+    const j = sub.toJSON();
+    const id = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(j.endpoint)))).slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
+    store.put("abonnes", id, { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, cree: Date.now(), appareil: /iPhone|iPad/.test(navigator.userAgent) ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : "Autre" });
+    localStorage.setItem("bucarest-notif", id);
+    reg.showNotification("Bucarest en famille", { body: "C'est bon : ce téléphone recevra les alertes du retour.", icon: "icons/icon-192.png", tag: "essai" });
+    render();
+  } catch (e) { console.error(e); toast("Échec : " + (e.message || e)); }
+}
+
+// Le bandeau d'alerte apparaît et disparaît tout seul à l'heure.
+setInterval(() => { if (store) scheduleRender(); }, 60000);
 
 /* ---------- Hors ligne : service worker ---------- */
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
