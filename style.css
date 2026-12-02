@@ -226,6 +226,12 @@ ul.chasse .qui{font-size:13px;font-weight:600;white-space:nowrap;color:#ff6b7d}
 .quiz-opts{display:grid;gap:8px}
 .quiz-opt{min-height:52px;justify-content:flex-start;text-align:left;font-size:16px;padding:8px 14px}
 .quiz-opt:disabled{cursor:default;opacity:.55}
+.quiz-chrono{display:flex;align-items:center;gap:12px;margin:6px 0 4px}
+.quiz-chrono .t{font:400 30px/1 "Pirata One",Fraunces,serif;min-width:2ch;text-align:right}
+.quiz-chrono .barre{flex:1;height:8px;border-radius:99px;background:var(--line);overflow:hidden}
+.quiz-chrono .barre i{display:block;height:100%;background:var(--yel);transition:width .25s linear}
+.quiz-chrono.urgent .t{color:var(--red)}
+.quiz-chrono.urgent .barre i{background:var(--red)}
 .quiz-opt.choisi{opacity:1;border:2px solid var(--yel)}
 .quiz-opt.bon{opacity:1;background:#1f7a3a;border-color:#1f7a3a;color:#fff}
 .quiz-opt.faux{opacity:1;background:var(--red);border-color:var(--red);color:#fff}

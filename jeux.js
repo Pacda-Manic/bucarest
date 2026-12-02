@@ -5,7 +5,10 @@
 import { Q, THEMES } from "./quiz.js";
 
 let C = null; // { S, store(), esc, toast, uid, openDialog, render, edit() }
-export function initJeux(ctx) { C = ctx; }
+export function initJeux(ctx) {
+  C = ctx;
+  const h = setInterval(tickQuiz, 250); if (h && h.unref) h.unref(); // le minuteur du quiz (unref : pour les essais dans Node)
+}
 
 const MOI_KEY = "bucarest-moi";
 export const moi = () => localStorage.getItem(MOI_KEY) || "";
@@ -183,6 +186,39 @@ function points(z, reps) {
 }
 let quizCalme = 0; // juste après un changement d'écran (nouvelle question, réponse révélée), un tap ne doit pas répondre par erreur
 let quizVu = "";
+// Chaque téléphone compte le temps depuis le moment où IL voit la question (les horloges des téléphones peuvent être décalées).
+const vusQ = new Map();
+function resteQuiz(z) {
+  if (!z.duree) return Infinity; // partie lancée avant le minuteur
+  const cle = `${z.debut}-${z.i}`;
+  if (!vusQ.has(cle)) vusQ.set(cle, Date.now());
+  return vusQ.get(cle) + z.duree * 1000 - Date.now();
+}
+
+// Minuteur : on met à jour seulement le chiffre et la barre (redessiner l'écran ferait rater des taps).
+// Temps écoulé : le premier téléphone ouvert révèle la réponse pour tout le monde (transaction, une seule fois).
+let revelDemande = "", vibre5 = "";
+function tickQuiz() {
+  if (!C || typeof document === "undefined") return;
+  const z = quiz();
+  if (!quizEnCours(z) || z.revele || !z.duree) return;
+  const reste = resteQuiz(z), cle = `${z.debut}-${z.i}`, m = moi();
+  try {
+    const el = document.querySelector(".quiz-chrono"), t = el && el.querySelector(".t"), b = el && el.querySelector("i");
+    if (t) t.textContent = Math.max(0, Math.ceil(reste / 1000));
+    if (b) b.style.width = Math.max(0, Math.min(100, reste / (z.duree * 10))) + "%";
+    if (el) el.classList.toggle("urgent", reste <= 5000);
+    if (reste <= 0) document.querySelectorAll(".quiz-opt").forEach((x) => (x.disabled = true));
+  } catch {} // l'affichage ne doit jamais empêcher la révélation
+  if (reste > 0 && reste <= 5000 && vibre5 !== cle && z.joueurs.includes(m) && repsDe(z)[m] == null) { vibre5 = cle; try { navigator.vibrate && navigator.vibrate(200); } catch {} }
+  if (reste <= 0 && revelDemande !== cle && document.visibilityState !== "hidden") {
+    revelDemande = cle;
+    const essai = C.store().update("jeu", "quiz", (p) => (quizEnCours(p) && !p.revele && p.i === z.i && p.debut === z.debut ? { revele: true, scores: points(p, repsDe(p)) } : null));
+    // Pas de réseau, ou transaction qui ne répond pas : on réessaiera.
+    Promise.race([essai, new Promise((_, non) => setTimeout(() => non(new Error("délai")), 8000))])
+      .catch(() => setTimeout(() => { if (revelDemande === cle) revelDemande = ""; }, 3000));
+  }
+}
 
 function classementQuiz(z) {
   const { esc } = C;
@@ -206,6 +242,7 @@ function vQuiz() {
         ${js.map((j) => `<label class="check-line"><input type="checkbox" name="j-${esc(j.id)}" checked> ${esc(j.prenom)}</label>`).join("")}
         <div class="f2"><label class="f"><span>Thème</span><select name="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
         <label class="f"><span>Nombre de questions</span><select name="nb"><option>10</option><option selected>15</option><option>20</option></select></label></div>
+        <label class="f"><span>Temps pour répondre</span><select name="duree"><option value="15">15 secondes</option><option value="20" selected>20 secondes</option><option value="30">30 secondes</option></select></label>
         <button class="btn primary" type="submit">❓ Lancer le quiz</button></form>`
         : `<p class="empty" style="margin-top:12px">Chacun choisit d'abord son prénom en haut, sur son téléphone.</p>`}`;
   }
@@ -213,11 +250,14 @@ function vQuiz() {
   if (vu !== quizVu) { if (quizVu) quizCalme = Math.max(quizCalme, Date.now() + 700); quizVu = vu; }
   const q = Q[z.qs[z.i]], reps = repsDe(z), mien = reps[m], joue = z.joueurs.includes(m);
   const scores = `<div class="quiz-scores">${z.joueurs.map((id) => `<span class="${id === m ? "tour" : ""}">${esc(nom(id))} <b>${(z.scores || {})[id] || 0}</b>${!z.revele && reps[id] != null ? " ✓" : ""}</span>`).join("")}</div>`;
+  const reste = resteQuiz(z);
   const btns = z.opts.map((o, k) => {
     const cls = z.revele ? (o === q.r ? " bon" : o === mien ? " faux" : "") : o === mien ? " choisi" : "";
-    return `<button class="btn quiz-opt${cls}" type="button" data-act="quiz-rep" data-id="${k}" data-q="${z.i}"${z.revele || mien != null || !joue ? " disabled" : ""}>${esc(o)}</button>`;
+    return `<button class="btn quiz-opt${cls}" type="button" data-act="quiz-rep" data-id="${k}" data-q="${z.i}"${z.revele || mien != null || !joue || reste <= 0 ? " disabled" : ""}>${esc(o)}</button>`;
   }).join("");
   const attente = z.joueurs.filter((id) => reps[id] == null);
+  const chrono = !z.revele && reste !== Infinity
+    ? `<div class="quiz-chrono${reste <= 5000 ? " urgent" : ""}"><b class="t">${Math.max(0, Math.ceil(reste / 1000))}</b><span class="barre"><i style="width:${Math.max(0, Math.min(100, reste / (z.duree * 10)))}%"></i></span></div>` : "";
   const bas = !z.revele
     ? `<p class="hint" style="margin-top:12px">${!joue ? "Tu regardes : tu ne joues pas cette partie. " : mien != null ? "✅ Réponse envoyée. " : ""}${attente.length ? `On attend : ${attente.map((id) => `<b>${esc(nom(id))}</b>`).join(", ")}.` : ""}</p>
        ${attente.length ? `<button class="btn small" type="button" data-act="quiz-reveler" data-q="${z.i}">Révéler sans attendre</button>` : ""}`
@@ -227,7 +267,7 @@ function vQuiz() {
        <button class="btn primary" type="button" data-act="quiz-suivant" data-q="${z.i}">${z.i + 1 >= z.qs.length ? "Voir le résultat" : "Question suivante →"}</button></div>`;
   return `${scores}
     <div class="card quiz"><p class="hint">Question ${z.i + 1} sur ${z.qs.length} · ${q.t === "m" ? THEMES.m : THEMES.v}</p>
-      <h3>${esc(q.q)}</h3><div class="quiz-opts">${btns}</div>${bas}</div>
+      ${chrono}<h3>${esc(q.q)}</h3><div class="quiz-opts">${btns}</div>${bas}</div>
     <p style="margin-top:16px"><button class="btn small danger" type="button" data-act="quiz-stop">Arrêter le quiz</button></p>`;
 }
 
@@ -238,7 +278,7 @@ function actQuiz(act, a) {
     if (Date.now() < quizCalme) return true;
     const k = Number(a.dataset.id);
     st.update("jeu", "quiz", (p) => {
-      if (!quizEnCours(p) || p.i !== qi || p.revele || !p.joueurs.includes(m)) return null;
+      if (!quizEnCours(p) || p.i !== qi || p.revele || !p.joueurs.includes(m)) return null; // déjà révélée : trop tard
       const reps = repsDe(p, qi), o = p.opts[k];
       if (reps[m] != null || o == null) return null;
       const n = { ...reps, [m]: o };
@@ -388,9 +428,10 @@ export function submitJeu(kind, fd, f) {
     const theme = THEMES[fd.theme] ? fd.theme : "tout";
     const qs = melange(Q.map((_, k) => k).filter((k) => theme === "tout" || Q[k].t === theme)).slice(0, Number(fd.nb) || 15);
     if (!qs.length) { C.toast("Aucune question pour ce thème"); return true; }
+    const duree = [15, 20, 30].includes(Number(fd.duree)) ? Number(fd.duree) : 20;
     // Transaction : si deux téléphones lancent en même temps, le second ne remplace pas la partie du premier.
     // (Les maps vides remplacent bien les réponses et scores de la partie d'avant, même en fusion.)
-    st.update("jeu", "quiz", (p) => (quizEnCours(p) ? null : { type: "quiz", etat: "encours", joueurs: ids, theme, qs, i: 0, opts: optsDe(qs[0]), revele: false, reponses: {}, scores: {}, debut: Date.now(), fin: null }))
+    st.update("jeu", "quiz", (p) => (quizEnCours(p) ? null : { type: "quiz", etat: "encours", joueurs: ids, theme, qs, i: 0, opts: optsDe(qs[0]), revele: false, reponses: {}, scores: {}, debut: Date.now(), fin: null, duree }))
       .then((ok) => C.toast(ok ? "❓ Que le quiz commence !" : "Un quiz est déjà en cours"))
       .catch(() => C.toast("Pas de réseau : réessaie dans un instant"));
   } else return false;
